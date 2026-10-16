@@ -4,7 +4,7 @@ import tempfile
 
 import git
 
-from src.agents.bug_detector import detect_bugs
+from src.agents.bug_detector import GroqProviderError, detect_bugs
 from src.agents.repo_analyzer import analyze_repo_structure
 from src.core.cache import cache_get, cache_set
 from src.core.config import MAX_ANALYSIS_FILES, REPO_WORKSPACE_ROOT
@@ -111,6 +111,8 @@ def analyze_repository(repo_url: str, force_refresh: bool = False, github_token:
                 if bug:
                     issues.append({"file": f, "report": bug})
                     logger.info(f"Bug detected in: {f}")
+            except GroqProviderError:
+                raise
             except Exception as e:
                 logger.warning(f"Bug detection failed for '{f}': {e}")
                 continue
@@ -121,6 +123,8 @@ def analyze_repository(repo_url: str, force_refresh: bool = False, github_token:
             "analysis": analysis,
             "issues": issues,
             "repo_path": temp_dir,
+            "source_files_found": len(files),
+            "files_analyzed": len(priority_files),
             "dependency_map": dep_map,
             "repo_url": repo_url,
             "cache_hit": False

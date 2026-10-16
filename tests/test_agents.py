@@ -188,6 +188,19 @@ class TestBugDetector:
         result = detect_bugs("test.py", "x = 1")
         assert result is None
 
+    @patch("src.agents.bug_detector.llm")
+    def test_retries_rate_limit_before_returning_detection(self, mock_llm):
+        mock_llm.invoke.side_effect = [
+            Exception("rate_limit_exceeded"),
+            MagicMock(content='{"bug":"wrong import","impact":"crash","fix_hint":"fix","severity":"high","confidence":0.9,"bug_type":"import_error"}'),
+        ]
+        with patch("src.agents.bug_detector.time.sleep") as sleep:
+            from src.agents.bug_detector import detect_bugs
+            result = detect_bugs("test.py", "import wrongmodule")
+        assert result is not None
+        assert mock_llm.invoke.call_count == 2
+        sleep.assert_called_once_with(5)
+
     def test_empty_code_returns_none(self):
         from src.agents.bug_detector import detect_bugs
         result = detect_bugs("test.py", "")

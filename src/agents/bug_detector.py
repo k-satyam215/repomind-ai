@@ -1,5 +1,6 @@
 import json
 import sys
+import time
 from typing import Optional
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -10,6 +11,10 @@ from src.core.logger import get_logger
 from src.core.prompt_guard import SECURITY_INSTRUCTION, fence_untrusted_code, scan_code_for_injection
 
 logger = get_logger("RepoMind.BugDetector")
+
+
+class GroqProviderError(RuntimeError):
+    """Signals incomplete provider-backed analysis to the benchmark caller."""
 
 llm = (
     ChatGroq(model=GROQ_MODEL_STRONG, api_key=GROQ_API_KEY, temperature=0)
@@ -69,6 +74,19 @@ confidence guide:
 - below 0.5: uncertain — do not report""" + SECURITY_INSTRUCTION
 
 
+def _invoke_with_rate_limit(messages):
+    """Retry provider throttling instead of silently treating it as no bug."""
+    for attempt in range(3):
+        try:
+            return llm.invoke(messages)
+        except Exception as exc:
+            if "rate_limit" not in str(exc).lower() or attempt == 2:
+                raise
+            delay = 5 * (attempt + 1)
+            logger.warning("Groq rate limit reached; retrying in %ss", delay)
+            time.sleep(delay)
+
+
 def detect_bugs(file: str, code: str) -> Optional[dict]:
     """
     Run LLM bug detection on a single file's code.
@@ -97,7 +115,10 @@ def detect_bugs(file: str, code: str) -> Optional[dict]:
             HumanMessage(content=f"FILE: {file}\n\nCODE:\n{fence_untrusted_code(code[:7000], file)}")
         ]
 
-        res = llm.invoke(messages)
+        try:
+            res = _invoke_with_rate_limit(messages)
+        except Exception as exc:
+            raise GroqProviderError(f"Groq bug-detection call failed for {file}") from exc
         text = res.content.strip()
 
         # Extract JSON object robustly

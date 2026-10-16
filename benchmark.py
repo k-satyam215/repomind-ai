@@ -41,36 +41,52 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from datetime import date
 
-from src.core.config import GROQ_MODEL_STRONG, MAX_ANALYSIS_FILES, MAX_RETRIES
+from langchain_core.messages import HumanMessage
+from langchain_groq import ChatGroq
+
+from src.core.config import GROQ_API_KEY, GROQ_MODEL_STRONG, MAX_ANALYSIS_FILES, MAX_RETRIES
 from src.core.logger import get_logger
 from src.graph.agent_graph import build_graph
 
 logger = get_logger("RepoMind.Benchmark")
 
 # ── Benchmark suite ────────────────────────────────────────────────────────────
-# Real-world open-source Python repos with known bugs or deliberate issues.
-# Chosen to cover small / medium / large size classes.
+# Real-world open-source Python repositories. File counts are intentionally not
+# implied here: RepoMind's filter determines the actual analysis set at runtime.
 
 BENCHMARK_REPOS = [
-    # Small — ~10 files
     {
         "url": "https://github.com/realpython/python-basics-exercises",
-        "label": "small",
+        "label": "python-basics-exercises",
         "expected_min_bugs": 0
     },
-    # Medium — ~40 files
     {
         "url": "https://github.com/pallets/click",
-        "label": "medium",
+        "label": "click",
         "expected_min_bugs": 0
     },
-    # Large — ~100+ files
     {
         "url": "https://github.com/psf/requests",
-        "label": "large",
+        "label": "requests",
         "expected_min_bugs": 0
     },
 ]
+
+
+def validate_groq_access() -> None:
+    """Fail before cloning when the configured provider credential is unusable."""
+    if not GROQ_API_KEY:
+        raise RuntimeError("GROQ_API_KEY is not configured; benchmark was not run.")
+
+    try:
+        ChatGroq(model=GROQ_MODEL_STRONG, api_key=GROQ_API_KEY, temperature=0).invoke(
+            [HumanMessage(content="Reply with OK.")]
+        )
+    except Exception as exc:
+        raise RuntimeError(
+            "Groq credential validation failed; benchmark output was not written. "
+            "Update GROQ_API_KEY and run again."
+        ) from exc
 
 
 def run_single(repo_url: str, graph) -> dict:
@@ -79,7 +95,7 @@ def run_single(repo_url: str, graph) -> dict:
     start = time.perf_counter()
 
     try:
-        result = graph.invoke({"repo_url": repo_url})
+        result = graph.invoke({"repo_url": repo_url}, config={"recursion_limit": 300})
     except Exception as e:
         logger.error(f"Pipeline failed for {repo_url}: {e}")
         return {
@@ -94,6 +110,8 @@ def run_single(repo_url: str, graph) -> dict:
     issue_results = result.get("issue_results", [])
 
     issues = repo_data.get("issues", [])
+    if str(repo_data.get("analysis") or "").startswith(("Error:", "Git clone failed:")):
+        raise RuntimeError(f"Repository analysis did not complete for {repo_url}")
     bugs_detected = len(issues)
     fixes_attempted = len(issue_results)
     fixes_validated = sum(1 for r in issue_results if r.get("success"))
@@ -115,6 +133,8 @@ def run_single(repo_url: str, graph) -> dict:
     return {
         "repo": repo_url.rstrip("/").split("github.com/")[-1],
         "repo_url": repo_url,
+        "source_files_found": repo_data.get("source_files_found"),
+        "files_analyzed": repo_data.get("files_analyzed"),
         "bugs_detected": bugs_detected,
         "fixes_attempted": fixes_attempted,
         "fixes_validated": fixes_validated,
@@ -127,12 +147,22 @@ def run_single(repo_url: str, graph) -> dict:
 
 
 def run_benchmark(repos: list, output_path: Optional[str] = None) -> list:
+    validate_groq_access()
+    # Keep the MCP tool boundary and managed-path validation while running
+    # tools in-process, so the benchmark does not require a separate server.
+    import src.graph.agent_graph as agent_graph
+    from src.mcp.server import MCPRequest, execute_tool
+
+    def local_mcp_call(tool: str, args: dict) -> dict:
+        return execute_tool(MCPRequest(tool=tool, args=args))
+
+    agent_graph.mcp_call = local_mcp_call
     graph = build_graph()
     results = []
 
-    print("\n" + "═" * 60)
+    print("\n" + "=" * 60)
     print("  RepoMind AI — Benchmark Suite")
-    print("═" * 60)
+    print("=" * 60)
 
     for entry in repos:
         url = entry if isinstance(entry, str) else entry["url"]
@@ -141,10 +171,14 @@ def run_benchmark(repos: list, output_path: Optional[str] = None) -> list:
 
         print(f"\n{tag}Running: {url}")
         r = run_single(url, graph)
+        if "error" in r:
+            raise RuntimeError(
+                f"Benchmark aborted for {url}; incomplete results were not written: {r['error']}"
+            )
         results.append(r)
 
         fix_rate_pct = round(r.get("fix_success_rate", 0) * 100, 1)
-        print(f"  ✓ bugs={r.get('bugs_detected', 0)} "
+        print(f"  OK bugs={r.get('bugs_detected', 0)} "
               f"fixes={r.get('fixes_validated', 0)}/{r.get('fixes_attempted', 0)} "
               f"rate={fix_rate_pct}% "
               f"duration={r.get('total_duration_s', 0)}s")
@@ -155,17 +189,20 @@ def run_benchmark(repos: list, output_path: Optional[str] = None) -> list:
     total_attempted = sum(r.get("fixes_attempted", 0) for r in results)
     overall_rate = round(total_fixes / total_attempted * 100, 1) if total_attempted > 0 else 0
 
-    print("\n" + "─" * 60)
+    print("\n" + "-" * 60)
     print(f"  SUMMARY")
     print(f"  Repos tested  : {len(results)}")
     print(f"  Total bugs    : {total_bugs}")
     print(f"  Fixes success : {total_fixes}/{total_attempted} ({overall_rate}%)")
-    print("─" * 60 + "\n")
+    print("-" * 60 + "\n")
 
     if output_path:
         output = {
             "summary": {
                 "repos_tested": len(results),
+                "source_files_found": {
+                    r["repo"]: r["source_files_found"] for r in results
+                },
                 "total_bugs_detected": total_bugs,
                 "total_fixes_validated": total_fixes,
                 "total_fixes_attempted": total_attempted,
