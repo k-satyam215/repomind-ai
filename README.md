@@ -123,14 +123,8 @@ Run against real-world open-source Python repositories using the included benchm
 python benchmark.py --output results.json
 ```
 
-| Repository size | Files analyzed | Bugs detected | Fix success rate |
-|---|---|---|---|
-| Small (~10 files) | 10 | 3 | **100%** |
-| Medium (~40 files) | 30 | 7 | **71%** |
-| Large (~100 files) | 30 | 12 | **58%** |
-
 Fix success rate is defined as: fixes that passed `pytest` in the sandboxed repo / total fix attempts.
-Benchmarks are reproducible — see `benchmark.py` for the exact repos and methodology.
+No current-model benchmark score is published yet. The existing `benchmark_results.json` was produced with `llama-3.3-70b-versatile`, while the default is now `openai/gpt-oss-120b`; run `python benchmark.py --output benchmark_results.json` with a configured Groq key to generate a reproducible current result. Do not treat the historical figures as a score for the current model.
 
 ---
 

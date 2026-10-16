@@ -39,6 +39,9 @@ from typing import Optional
 # Make sure src is importable when run from repo root
 sys.path.insert(0, str(Path(__file__).parent))
 
+from datetime import date
+
+from src.core.config import GROQ_MODEL_STRONG, MAX_ANALYSIS_FILES, MAX_RETRIES
 from src.core.logger import get_logger
 from src.graph.agent_graph import build_graph
 
@@ -112,7 +115,6 @@ def run_single(repo_url: str, graph) -> dict:
     return {
         "repo": repo_url.rstrip("/").split("github.com/")[-1],
         "repo_url": repo_url,
-        "files_analyzed": len(repo_data.get("issues", [])),  # proxied
         "bugs_detected": bugs_detected,
         "fixes_attempted": fixes_attempted,
         "fixes_validated": fixes_validated,
@@ -168,6 +170,10 @@ def run_benchmark(repos: list, output_path: Optional[str] = None) -> list:
                 "total_fixes_validated": total_fixes,
                 "total_fixes_attempted": total_attempted,
                 "overall_fix_success_rate_pct": overall_rate,
+                "benchmark_date": date.today().isoformat(),
+                "model": GROQ_MODEL_STRONG,
+                "max_analysis_files": MAX_ANALYSIS_FILES,
+                "max_retries": MAX_RETRIES,
             },
             "results": results
         }
