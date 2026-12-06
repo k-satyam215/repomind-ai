@@ -103,13 +103,12 @@ tab_analyze, tab_stream, tab_parallel, tab_metrics = st.tabs([
 
 def private_repo_access(key):
     with st.expander("Private repository access"):
-        if HOSTED_REVIEW:
-            st.write("Private repositories are available in a local RepoMind workspace.")
-            st.markdown(
-                "[Open the local setup guide]"
-                "(https://github.com/k-satyam215/repomind-ai#quick-start)"
-            )
+        if HOSTED_REVIEW and key == "github_token_standard":
+            st.write("Open Parallel review to analyze a private repository and download proposed patches.")
             return None
+        if HOSTED_REVIEW:
+            st.caption("AI review sends selected source snippets to the configured model provider. "
+                       "Use this only for repositories you are authorized to share for AI review.")
         st.caption("Select the repository in your fine-grained token and grant Contents read-only access.")
         return st.text_input("GitHub personal access token", type="password", key=key,
                              placeholder="github_pat_…")
@@ -307,7 +306,8 @@ font-size:.9rem;color:#e2e8f0;'>
                 st.error(str(e))
 
     if HOSTED_REVIEW:
-        st.caption("Public GitHub repositories only. AI review sends source snippets to the model provider. "
+        st.caption("Use Parallel review for private repositories. "
+                   "AI review sends source snippets to the model provider. "
                    "Patch downloads are untested proposals.")
 
     data = st.session_state.analysis_data
@@ -604,13 +604,16 @@ with tab_parallel:
     st.caption("Generate candidate diffs in parallel for independent review." if HOSTED_REVIEW else
                "Review candidate changes before applying them in the local workspace.")
 
-    p_repo = st.text_input("🔗 GitHub URL", key="parallel_repo",
-                           placeholder="https://github.com/owner/repo")
-    p_github_token = private_repo_access("github_token_parallel")
-    p_concurrency = st.slider("Max concurrent LLM calls", 1, 5, 3,
-                              help="Higher = faster but more likely to hit rate limits")
+    with st.form("parallel_review_form", clear_on_submit=HOSTED_REVIEW):
+        p_repo = st.text_input("🔗 GitHub URL", key="parallel_repo",
+                               placeholder="https://github.com/owner/repo")
+        p_github_token = private_repo_access("github_token_parallel")
+        p_concurrency = st.slider("Max concurrent LLM calls", 1, 5, 3,
+                                  help="Higher = faster but more likely to hit rate limits")
 
-    if st.button("🚀 Analyze + Fix All (Parallel)", key="parallel_btn"):
+        submitted = st.form_submit_button("Analyze and preview fixes")
+
+    if submitted:
         if not p_repo.strip():
             st.error("Enter a GitHub URL")
         else:
@@ -671,12 +674,12 @@ with tab_parallel:
                     f"confidence {report.get('confidence',0):.0%} · {btype}</span>",
                     unsafe_allow_html=True
                 )
-                st.markdown(f"**Bug:** {report.get('bug', '')}")
-                st.markdown(f"**Impact:** {report.get('impact', '')}")
+                st.text(f"Bug: {report.get('bug', '')}")
+                st.text(f"Impact: {report.get('impact', '')}")
 
                 if diffs:
                     for fname, diff_txt in diffs.items():
-                        st.markdown(f"**`{fname}`**")
+                        st.text(fname)
                         st.code(diff_txt, language="diff")
 
                     if HOSTED_REVIEW:

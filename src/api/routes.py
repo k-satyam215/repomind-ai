@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import re
+import tempfile
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
@@ -24,11 +25,13 @@ router = APIRouter()
 _GITHUB_REPOSITORY = re.compile(r"https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/?", re.ASCII)
 
 
-def _guard_hosted_analysis(repo_url: str, github_token: str | None) -> None:
+def _guard_hosted_analysis(
+    repo_url: str, github_token: str | None, *, allow_private: bool = False
+) -> None:
     if not hosted_review():
         return
-    if github_token:
-        raise HTTPException(status_code=403, detail="Hosted review accepts public repositories only.")
+    if github_token and not (allow_private and re.fullmatch(r"github_pat_[A-Za-z0-9_]{20,245}", github_token)):
+        raise HTTPException(status_code=403, detail="Use a fine-grained GitHub token in Parallel review.")
     slug = repo_url.rstrip("/").rsplit("/", 1)[-1]
     if not _GITHUB_REPOSITORY.fullmatch(repo_url) or slug in {".", ".."}:
         raise HTTPException(status_code=422, detail="Enter a GitHub repository homepage URL.")
@@ -362,27 +365,28 @@ async def analyze_parallel(req: ParallelAnalyzeRequest):
     Analyze repo + process all issues in parallel (async).
     Returns per-issue fix previews with diffs — no changes applied until user approves.
     """
-    _guard_hosted_analysis(req.repo_url, req.github_token)
-    logger.info(f"Parallel analyze request: {req.repo_url}")
-    try:
-        # Step 1: clone + detect (blocking, run in executor)
-        loop = asyncio.get_event_loop()
-        result = await loop.run_in_executor(
-            None, lambda: analyze_repository(req.repo_url, github_token=req.github_token)
-        )
+    _guard_hosted_analysis(req.repo_url, req.github_token, allow_private=True)
+    concurrency = min(max(req.max_concurrent, 1), 5)
 
+    async def review(private_workspace=None):
+        options = {"private_workspace": private_workspace} if private_workspace else {}
+        result = await asyncio.to_thread(analyze_repository, req.repo_url, github_token=req.github_token, **options)
         issues = result.get("issues", [])
         repo_path = result.get("repo_path")
-        dep_map = result.get("dependency_map", {})
-
+        if private_workspace:
+            result.pop("repo_path", None)
+            if not repo_path:
+                raise HTTPException(status_code=422, detail=result["analysis"])
         if not issues or not repo_path:
             return {**result, "processed_issues": []}
-
-        # Step 2: process all issues in parallel
+        workspace = repo_path if private_workspace else str(managed_repo_path(repo_path))
         processed = await process_issues_parallel(
-            issues, str(managed_repo_path(repo_path)), dep_map, max_concurrent=min(max(req.max_concurrent, 1), 5)
+            issues, workspace, result.get("dependency_map", {}), max_concurrent=concurrency
         )
-
+        if private_workspace:
+            for issue in processed:
+                issue.pop("files_context", None)
+                issue.pop("fixed_files", None)
         return {
             **result,
             "processed_issues": processed,
@@ -391,7 +395,16 @@ async def analyze_parallel(req: ParallelAnalyzeRequest):
             "total_files_to_change": sum(p.get("changed_file_count", 0) for p in processed)
         }
 
+    try:
+        if hosted_review() and req.github_token:
+            with tempfile.TemporaryDirectory(prefix="repomind_private_") as workspace:
+                return await review(workspace)
+        return await review()
+    except HTTPException:
+        raise
     except Exception as e:
+        if hosted_review() and req.github_token:
+            raise HTTPException(status_code=500, detail="Private repository review failed.") from None
         logger.error(f"Parallel analyze error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 

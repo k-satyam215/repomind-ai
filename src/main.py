@@ -1,3 +1,4 @@
+import base64
 import os
 import shutil
 import tempfile
@@ -21,7 +22,10 @@ from src.utils.repo_parser import get_repo_structure
 logger = get_logger("RepoMind.Main")
 
 
-def analyze_repository(repo_url: str, force_refresh: bool = False, github_token: str | None = None) -> dict:
+def analyze_repository(
+    repo_url: str, force_refresh: bool = False, github_token: str | None = None,
+    *, private_workspace: str | None = None,
+) -> dict:
     """
     Clone a GitHub repo, analyze its architecture, and detect bugs.
 
@@ -52,9 +56,8 @@ def analyze_repository(repo_url: str, force_refresh: bool = False, github_token:
     # authorised with a PAT must never read from or write to a URL-only cache.
     # Public runs still use the cache normally.
     if hosted_review():
-        if github_token:
-            raise ValueError("Hosted review accepts public repositories only.")
-        github_token = None
+        if github_token and not private_workspace:
+            raise ValueError("Hosted credentials require an isolated review workspace.")
     else:
         github_token = github_token or os.getenv("GITHUB_TOKEN")
     use_shared_cache = not hosted_review() and not bool(github_token)
@@ -65,14 +68,32 @@ def analyze_repository(repo_url: str, force_refresh: bool = False, github_token:
         if cached:
             return cached
 
-    clone_url = build_authenticated_clone_url(repo_url, github_token)
+    clone_url = build_authenticated_clone_url(repo_url, github_token) if not private_workspace else repo_url
+    clone_options = {"depth": 1} if hosted_review() else {}
+    if private_workspace:
+        credential = base64.b64encode(f"x-access-token:{github_token}".encode()).decode("ascii")
+        clone_options["env"] = {
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_CONFIG_COUNT": "5",
+            "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+            "GIT_CONFIG_VALUE_0": f"Authorization: Basic {credential}",
+            "GIT_CONFIG_KEY_1": "http.followRedirects",
+            "GIT_CONFIG_VALUE_1": "false",
+            "GIT_CONFIG_KEY_2": "core.symlinks",
+            "GIT_CONFIG_VALUE_2": "false",
+            "GIT_CONFIG_KEY_3": "credential.helper",
+            "GIT_CONFIG_VALUE_3": "",
+            "GIT_CONFIG_KEY_4": "core.hooksPath",
+            "GIT_CONFIG_VALUE_4": os.devnull,
+        }
 
-    os.makedirs(REPO_WORKSPACE_ROOT, mode=0o700, exist_ok=True)
-    temp_dir = tempfile.mkdtemp(prefix="repo_", dir=REPO_WORKSPACE_ROOT)
+    workspace = private_workspace or REPO_WORKSPACE_ROOT
+    os.makedirs(workspace, mode=0o700, exist_ok=True)
+    temp_dir = tempfile.mkdtemp(prefix="repo_", dir=workspace)
     logger.info(f"Cloning: {repo_url} → {temp_dir}")
 
     try:
-        cloned_repo = git.Repo.clone_from(clone_url, temp_dir, **({"depth": 1} if hosted_review() else {}))
+        cloned_repo = git.Repo.clone_from(clone_url, temp_dir, **clone_options)
         strip_token_from_git_config(temp_dir)
         logger.info("Clone complete")
 
@@ -165,13 +186,14 @@ def analyze_repository(repo_url: str, force_refresh: bool = False, github_token:
         return result
 
     except git.exc.GitCommandError as e:
-        error_msg = redact_token(str(e), github_token)
+        error_msg = ("Check repository access, token permissions and the GitHub URL."
+                     if private_workspace else redact_token(str(e), github_token))
         logger.error(f"Git clone failed: {error_msg}")
         shutil.rmtree(temp_dir, ignore_errors=True)
         return _empty_result(None, repo_url, f"Git clone failed: {error_msg}")
 
     except Exception as e:
-        error_msg = redact_token(str(e), github_token)
+        error_msg = "Private repository review failed." if private_workspace else redact_token(str(e), github_token)
         logger.error(f"Unexpected error during analysis: {error_msg}")
         shutil.rmtree(temp_dir, ignore_errors=True)
         return _empty_result(None, repo_url, f"Error: {error_msg}")

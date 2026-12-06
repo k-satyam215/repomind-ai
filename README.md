@@ -64,6 +64,13 @@ provider. The preview flow does not execute project tests, apply changes, or ope
 pull requests. Each hosted analysis uses a fresh shallow clone and returns the
 analyzed commit SHA. Repository inventory skips symlinks and Git metadata. Non-Python repositories still get an overview. A model outage preserves the overview and marks Python findings as incomplete.
 
+For a private GitHub repository, open **Parallel review** and provide a
+fine-grained token for that repository with **Contents: Read-only**. The hosted
+backend clones into a temporary workspace outside the shared review directory,
+skips the shared cache and removes the clone after generating the downloadable
+diffs. The token authenticates GitHub cloning. The AI provider receives selected
+source snippets, so use this flow only when your repository policy allows it.
+
 Trusted local development can use the separate LangGraph test workflow and a
 scoped read-only PAT. A filesystem copy keeps working trees separate. Use an
 isolated executor before running tests from untrusted repositories.
