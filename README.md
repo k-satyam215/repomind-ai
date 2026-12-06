@@ -23,7 +23,7 @@ pinned: false
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![LangGraph](https://img.shields.io/badge/LangGraph-Agent-FF6B35)](https://langchain-ai.github.io/langgraph)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](https://docker.com)
-[![HuggingFace](https://img.shields.io/badge/🤗%20HuggingFace-Spaces-FFD21E)](https://huggingface.co/spaces/satyam215/repomind-ai)
+[![HuggingFace](https://img.shields.io/badge/🤗%20HuggingFace-Spaces-FFD21E)](https://huggingface.co/spaces/Satyam970/repomind-ai)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22C55E)](LICENSE)
 
 <br/>
