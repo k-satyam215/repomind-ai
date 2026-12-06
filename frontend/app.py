@@ -1,6 +1,8 @@
+import base64
 import html
 import json
 import os
+from pathlib import Path
 
 import requests
 import streamlit as st
@@ -54,12 +56,17 @@ label, [data-testid="stWidgetLabel"] p { color: #dbe7f5 !important;
     max-height:400px; overflow-y:auto; color:#a5f3fc; }
 hr { border: 0; border-top: 1px solid #202c3e; }
 .workspace-header {
-  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px 16px;
-  padding:0 0 15px; border-bottom:1px solid #26344a;
-  animation:workspace-enter .25s ease-out both;
+  display:grid; grid-template-columns:minmax(0, 1fr) clamp(84px, 15vw, 164px);
+  align-items:center; gap:clamp(12px, 3vw, 38px);
+  padding:14px clamp(16px, 4vw, 42px); border:1px solid #2b3c57; border-radius:20px;
+  background:radial-gradient(ellipse at 86% 50%, #12364d 0%, transparent 52%),
+             linear-gradient(108deg, #18162d, #0d1625 58%, #101e30);
+  box-shadow:0 16px 40px #0005; animation:workspace-enter .34s ease-out both;
 }
-.workspace-header h1 { font-size:1.65rem !important; letter-spacing:-.035em; }
-.workspace-mode { color:#a8d9ec; font-size:.82rem; }
+.workspace-header h1 { font-size:clamp(1.8rem, 4vw, 3.3rem) !important; letter-spacing:-.045em; }
+.workspace-copy { color:#bbcce0; line-height:1.45; margin:8px 0 0; font-size:clamp(.82rem, 2vw, 1rem); }
+.workspace-art { display:block; width:100%; height:auto; aspect-ratio:1; object-fit:contain;
+  filter:drop-shadow(0 0 15px #38bdf850); }
 [data-testid="stTabs"] [role="tablist"] { gap:16px; }
 [data-testid="stTabs"] [role="tab"] { color:#b8c7da; font-weight:650; padding:0 4px; }
 [data-testid="stTabs"] [role="tab"][aria-selected="true"] { color:#99e4ff; }
@@ -70,6 +77,8 @@ hr { border: 0; border-top: 1px solid #202c3e; }
 @keyframes workspace-enter { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
 @media (max-width: 640px) {
   .block-container { padding-left:1rem; padding-right:1rem; }
+  .workspace-header { gap:10px; padding:12px 14px; border-radius:15px; }
+  .workspace-copy { margin-top:5px; }
   [data-testid="stTabs"] [role="tablist"] { gap:8px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -88,11 +97,19 @@ def sev_badge(sev: str) -> str:
     return f'<span class="sev-{severity}">{severity.upper()}</span>'
 
 
-workspace_mode = "Public demo" if HOSTED_REVIEW else "Local workspace"
+artwork = Path(__file__).resolve().parents[1] / "assets" / "neural-brain-hero.png"
+artwork_html = ""
+if artwork.is_file():
+    artwork_data = base64.b64encode(artwork.read_bytes()).decode("ascii")
+    artwork_html = f'<img class="workspace-art" src="data:image/png;base64,{artwork_data}" alt="">'
+
 st.markdown(f"""
 <header class="workspace-header">
-  <h1>RepoMind <em>AI</em></h1>
-  <span class="workspace-mode">{workspace_mode}</span>
+  <div>
+    <h1>RepoMind <em>AI</em></h1>
+    <p class="workspace-copy">Review GitHub repositories and preview fixes.</p>
+  </div>
+  {artwork_html}
 </header>
 """, unsafe_allow_html=True)
 
