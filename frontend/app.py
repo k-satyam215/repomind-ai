@@ -1,8 +1,6 @@
-import base64
 import html
 import json
 import os
-from pathlib import Path
 
 import requests
 import streamlit as st
@@ -12,18 +10,7 @@ from src.utils.review_handoff import build_review_handoff
 
 HOSTED_REVIEW = hosted_review()
 BACKEND = os.getenv("BACKEND_URL", "http://localhost:8000")
-ASSETS_DIR = Path(__file__).resolve().parents[1] / "assets"
-BRAIN_HERO_PATH = ASSETS_DIR / "neural-brain-hero.png"
-BRAIN_HERO_SRC = ""
-if BRAIN_HERO_PATH.is_file():
-    BRAIN_HERO_SRC = "data:image/png;base64," + base64.b64encode(
-        BRAIN_HERO_PATH.read_bytes()
-    ).decode("ascii")
-
 st.set_page_config(page_title="RepoMind AI", page_icon="🤖", layout="wide")
-if HOSTED_REVIEW:
-    st.info("Public repository review. Source snippets are sent to the model provider. "
-            "Diffs are untested proposals for download and independent review.")
 
 st.markdown("""
 <style>
@@ -33,7 +20,7 @@ st.markdown("""
                 radial-gradient(ellipse 48% 58% at 105% 70%, rgba(10,91,191,.17), transparent 72%); }
 header[data-testid="stHeader"] { background: rgba(5,6,9,.78); backdrop-filter: blur(18px);
     border-bottom: 1px solid rgba(148,163,184,.09); }
-.block-container { max-width: 1180px; padding: 2.2rem 2rem 4.5rem; }
+.block-container { max-width: 1180px; padding: 4rem 2rem 4.5rem; }
 h1 { margin: 0 !important; font-size: clamp(2.5rem, 5vw, 4.6rem) !important; line-height: 1.02 !important;
      font-weight: 760 !important; letter-spacing: -.06em; color: #f8fafc !important; }
 h1 em { color:#38bdf8; font-style:normal; }
@@ -66,34 +53,27 @@ label, [data-testid="stWidgetLabel"] p { color: #dbe7f5 !important;
     padding:16px; font-family:monospace; font-size:.82rem; line-height:1.6;
     max-height:400px; overflow-y:auto; color:#a5f3fc; }
 hr { border: 0; border-top: 1px solid #202c3e; }
-.hero {
-  display:grid; grid-template-columns:minmax(0, 1fr) minmax(180px, 32%); align-items:center;
-  gap:28px; overflow:hidden; padding:clamp(24px, 4vw, 54px); border:1px solid #26344a;
-  border-radius:24px; background:radial-gradient(ellipse at 83% 48%, #163147, transparent 55%), #0d1522;
-  margin:0 0 12px; animation: workspace-enter .4s ease-out both;
+.workspace-header {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px 16px;
+  padding:0 0 15px; border-bottom:1px solid #26344a;
+  animation:workspace-enter .25s ease-out both;
 }
-.hero h1 { font-size:clamp(2.6rem, 5vw, 4.25rem) !important; }
-.hero-copy { color:#b9c8da; max-width:34rem; font-size:1.05rem; line-height:1.55; margin:14px 0 0; }
-.brain-mark { display:grid; place-items:center; min-width:0; }
-.brain-art { width:min(100%, 218px); aspect-ratio:1; object-fit:contain;
-  filter:drop-shadow(0 0 24px rgba(34,211,238,.28)); }
-[data-testid="stTabs"] [role="tablist"] {
-  gap:6px; padding:4px; border:1px solid #26344a; border-radius:12px; background:#0d1522;
-}
-[data-testid="stTabs"] button { color:#b8c7da; font-weight:700; border-radius:8px; padding:0 12px; }
-[data-testid="stTabs"] button[aria-selected="true"] { color:#a9e8ff; background:#192d42; }
+.workspace-header h1 { font-size:1.65rem !important; letter-spacing:-.035em; }
+.workspace-mode { color:#a8d9ec; font-size:.82rem; }
+[data-testid="stTabs"] [role="tablist"] { gap:16px; }
+[data-testid="stTabs"] [role="tab"] { color:#b8c7da; font-weight:650; padding:0 4px; }
+[data-testid="stTabs"] [role="tab"][aria-selected="true"] { color:#99e4ff; }
+[data-testid="stTabs"] [data-baseweb="tab-highlight"] { background:#38bdf8; }
 [data-testid="stAppViewContainer"] button:focus-visible { outline:2px solid #7dd3fc; outline-offset:2px; }
 [data-testid="stExpander"] { border-color:#273449; border-radius:12px; background:#0c111b; }
 .section-note { color:#99aec7; font-size:.94rem; margin:0 0 1.2rem; }
-@keyframes workspace-enter { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
+@keyframes workspace-enter { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
 @media (max-width: 640px) {
   .block-container { padding-left:1rem; padding-right:1rem; }
-  .hero { grid-template-columns:minmax(0, 1fr); gap:14px; }
-  .brain-mark { display:none; }
-  [data-testid="stTabs"] button { padding:0 8px; }
+  [data-testid="stTabs"] [role="tablist"] { gap:8px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hero { animation:none; }
+  .workspace-header { animation:none; }
   .stButton>button { transition:none; }
   .stButton>button:hover { transform:none; }
 }
@@ -108,23 +88,31 @@ def sev_badge(sev: str) -> str:
     return f'<span class="sev-{severity}">{severity.upper()}</span>'
 
 
-brain_visual = (
-    f'<img class="brain-art" src="{BRAIN_HERO_SRC}" alt="" />' if BRAIN_HERO_SRC else ""
-)
+workspace_mode = "Public demo" if HOSTED_REVIEW else "Local workspace"
 st.markdown(f"""
-<section class="hero" aria-label="RepoMind AI">
-  <div>
-    <h1>RepoMind <em>AI</em></h1>
-    <p class="hero-copy">Map a GitHub repository, inspect findings with file-level evidence,
-      and export a review handoff for your team.</p>
-  </div>
-  <div class="brain-mark" aria-hidden="true">{brain_visual}</div>
-</section>
+<header class="workspace-header">
+  <h1>RepoMind <em>AI</em></h1>
+  <span class="workspace-mode">{workspace_mode}</span>
+</header>
 """, unsafe_allow_html=True)
 
 tab_analyze, tab_stream, tab_parallel, tab_metrics = st.tabs([
     "Repository review", "Streaming review", "Parallel review", "Observability"
 ])
+
+
+def private_repo_access(key):
+    with st.expander("Private repository access"):
+        if HOSTED_REVIEW:
+            st.write("Private repositories are available in a local RepoMind workspace.")
+            st.markdown(
+                "[Open the local setup guide]"
+                "(https://github.com/k-satyam215/repomind-ai#quick-start)"
+            )
+            return None
+        st.caption("Select the repository in your fine-grained token and grant Contents read-only access.")
+        return st.text_input("GitHub personal access token", type="password", key=key,
+                             placeholder="github_pat_…")
 
 
 def render_health_report(result, key):
@@ -214,18 +202,12 @@ for key, default in [
 # TAB 1 — Standard Analyze
 # ══════════════════════════════════════════════════════════════════════════════
 with tab_analyze:
-    st.caption("Paste a public GitHub repository URL. Every repository gets a structure overview." if HOSTED_REVIEW else
-               "Analyze a public repository or use a scoped read-only token in a trusted local environment.")
-    repo = st.text_input("🔗 GitHub Repository URL", key="repo_url_standard",
+    st.subheader("Review a repository")
+    if not HOSTED_REVIEW:
+        st.caption("AI review sends selected source snippets to the configured model provider.")
+    repo = st.text_input("GitHub repository URL", key="repo_url_standard",
                          placeholder="https://github.com/owner/repo")
-    github_token = None if HOSTED_REVIEW else st.text_input(
-        "GitHub personal access token (optional)", type="password", key="github_token_standard",
-        placeholder="github_pat_...",
-        help=(
-            "Only used for this analysis to clone a private repository. It is never "
-            "displayed, logged, returned, or placed in the shared cache."
-        )
-    )
+    github_token = private_repo_access("github_token_standard")
     col1, col2, _ = st.columns([1.2, 1.2, 4])
     with col1:
         go = st.button("🚀 Analyze", use_container_width=True, key="analyze_btn")
@@ -323,6 +305,10 @@ font-size:.9rem;color:#e2e8f0;'>
                 st.error("🔌 Cannot connect to backend. Make sure FastAPI is running at: " + BACKEND)
             except Exception as e:
                 st.error(str(e))
+
+    if HOSTED_REVIEW:
+        st.caption("Public GitHub repositories only. AI review sends source snippets to the model provider. "
+                   "Patch downloads are untested proposals.")
 
     data = st.session_state.analysis_data
     if data:
@@ -620,14 +606,7 @@ with tab_parallel:
 
     p_repo = st.text_input("🔗 GitHub URL", key="parallel_repo",
                            placeholder="https://github.com/owner/repo")
-    p_github_token = None if HOSTED_REVIEW else st.text_input(
-        "GitHub personal access token (optional)", type="password", key="github_token_parallel",
-        placeholder="github_pat_...",
-        help=(
-            "Use a fine-grained, read-only token for private repositories. "
-            "Token-authorised runs bypass the shared cache."
-        )
-    )
+    p_github_token = private_repo_access("github_token_parallel")
     p_concurrency = st.slider("Max concurrent LLM calls", 1, 5, 3,
                               help="Higher = faster but more likely to hit rate limits")
 
