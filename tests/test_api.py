@@ -207,7 +207,8 @@ class TestHostedReviewPolicy:
         assert response.status_code == 200, response.text
         issue = response.json()["processed_issues"][0]
         assert issue["diffs"] == {"module.py": "patch"}
-        assert "files_context" not in issue and "fixed_files" not in issue
+        assert "files_context" not in issue
+        assert issue["fixed_files"] == {"module.py": "updated"}
         assert "repo_path" not in response.json()
         assert token not in response.text
         assert workspaces and not workspaces[0].exists()

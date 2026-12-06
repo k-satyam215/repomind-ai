@@ -132,6 +132,25 @@ def private_repo_access(key):
                              placeholder="github_pat_…")
 
 
+def select_patch_for_verification(commit, patch):
+    st.session_state.verification_commit = commit
+    st.session_state.verification_patch = patch
+    st.session_state.pop("verification_result", None)
+
+
+def render_patch_export(diff, commit, key):
+    patch = (diff.rstrip("\n") + "\n").encode("utf-8")
+    st.caption("Proposed change · tests not run")
+    st.download_button("Download diff", patch, "repomind-preview.diff", "text/plain", key=f"{key}_download")
+    if commit and len(patch) <= MAX_PATCH_BYTES:
+        st.button(
+            "Use this patch in CI & verification",
+            key=f"{key}_verify", on_click=select_patch_for_verification, args=(commit, patch),
+        )
+    if st.session_state.get("verification_patch") == patch and st.session_state.get("verification_commit") == commit:
+        st.caption("Patch selected. Open CI & verification to record your test result.")
+
+
 def render_health_report(result, key):
     report = result.get("health_report")
     if not report:
@@ -444,9 +463,7 @@ font-size:.9rem;color:#e2e8f0;'>
 
                         # Human-in-the-loop approve/reject
                         if HOSTED_REVIEW:
-                            st.caption("Preview only · tests not run")
-                            st.download_button("Download diff", fr["diff"] + "\n",
-                                               "repomind-preview.diff", "text/plain", key=f"export_{idx}")
+                            render_patch_export(fr["diff"], data.get("commit_sha"), f"export_{idx}")
                         else:
                             st.markdown('<div class="approve-box">', unsafe_allow_html=True)
                             st.markdown("**Apply this fix to the repo?**")
@@ -687,7 +704,10 @@ with tab_parallel:
                 expanded=(sev == "critical")
             ):
                 if not success:
-                    st.warning(p.get("error", "Fix generation failed"))
+                    st.warning(p.get("error") or "No patch was generated for this finding.")
+                    st.text(f"Finding: {report.get('bug') or 'Review the affected file manually.'}")
+                    if hint := report.get("fix_hint"):
+                        st.text(f"Suggested next step: {hint}")
                     continue
 
                 btype = html.escape(str(report.get("bug_type", "other")))
@@ -705,9 +725,16 @@ with tab_parallel:
                         st.code(diff_txt, language="diff")
 
                     if HOSTED_REVIEW:
-                        st.caption("Preview only · tests not run")
-                        st.download_button("Download diff", "\n".join(diffs.values()) + "\n",
-                                           "repomind-preview.diff", "text/plain", key=f"p_export_{idx}")
+                        render_patch_export("\n".join(diffs.values()), pr.get("commit_sha"), f"p_export_{idx}")
+                        if fixed_files:
+                            st.markdown("##### Full proposed files")
+                            for number, (filename, code) in enumerate(fixed_files.items()):
+                                st.text(filename)
+                                st.code(code, language="python")
+                                st.download_button(
+                                    "Download proposed file", code, Path(filename).name,
+                                    "text/plain", key=f"p_file_{idx}_{number}",
+                                )
                     else:
                         st.markdown('<div class="approve-box">', unsafe_allow_html=True)
                         st.markdown(f"**Apply {len(diffs)} file change(s)?**")
@@ -757,12 +784,23 @@ with tab_ci:
 
     st.subheader("Record patch verification")
     st.caption("Run your checks locally or in CI, then record the command and exit code here.")
+    selected_patch = st.session_state.get("verification_patch")
+    if selected_patch is not None:
+        st.caption("The selected patch and base commit are attached to this report.")
+        if st.button("Clear selected patch"):
+            st.session_state.pop("verification_patch", None)
+            st.session_state.pop("verification_commit", None)
+            st.session_state.pop("verification_result", None)
+            st.rerun()
     with st.form("verification_report"):
-        base = st.text_input("Base commit SHA", max_chars=64)
+        base = st.text_input("Base commit SHA", max_chars=64, key="verification_commit",
+                             disabled=selected_patch is not None)
         command = st.text_input("Command (omit any credentials)", placeholder="python -m pytest -q", max_chars=500)
         ran = st.checkbox("I ran this command")
         exit_code = st.number_input("Exit code (used if the command ran)", value=0, step=1)
-        patch = st.file_uploader("Patch to fingerprint (optional, up to 1 MB)", type=["diff", "patch"])
+        patch = None
+        if selected_patch is None:
+            patch = st.file_uploader("Patch to fingerprint (optional, up to 1 MB)", type=["diff", "patch"])
         verification_submitted = st.form_submit_button("Build verification report")
     if verification_submitted:
         st.session_state.pop("verification_result", None)
@@ -770,7 +808,8 @@ with tab_ci:
             if patch is not None and patch.size > MAX_PATCH_BYTES:
                 raise ValueError("Attach a patch up to 1 MB.")
             st.session_state.verification_result = build_verification_report(
-                base, command, int(exit_code) if ran else None, patch.getvalue() if patch is not None else None
+                base, command, int(exit_code) if ran else None,
+                patch.getvalue() if patch is not None else selected_patch,
             )
         except ValueError as exc:
             st.error(str(exc))

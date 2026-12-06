@@ -390,7 +390,11 @@ async def analyze_parallel(req: ParallelAnalyzeRequest):
         if private_workspace:
             for issue in processed:
                 issue.pop("files_context", None)
-                issue.pop("fixed_files", None)
+                proposed = issue.get("fixed_files", {})
+                issue["fixed_files"] = {
+                    filename: proposed[filename] for filename in issue.get("diffs", {})
+                    if filename in proposed
+                }
         return {
             **result,
             "processed_issues": processed,
