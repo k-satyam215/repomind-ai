@@ -131,6 +131,29 @@ tab_analyze, tab_stream, tab_parallel, tab_metrics = st.tabs([
     "🔍 Analyze", "⚡ Streaming Fix", "🚀 Parallel Mode", "📊 Observability"
 ])
 
+def render_health_report(result, key):
+    report = result.get("health_report")
+    if not report:
+        return
+
+    st.subheader("Repo Health Report")
+    st.caption("Static checks for README links, local CI references and Python runtime pins. No repo code was run.")
+    findings = report["findings"]
+    st.write(f"{len(findings)} displayed finding(s)")
+    for finding in findings:
+        st.text(f"{finding['file']}:{finding['line']}  ·  {finding['rule']}")
+        st.text(finding["evidence"])
+        st.write(finding["next_step"])
+    if report["omitted_findings"] or report["skipped_count"]:
+        st.info(f"{report['omitted_findings']} findings omitted and "
+                f"{report['skipped_count']} files skipped by report limits.")
+    if not findings:
+        st.caption("These checks reported no findings in the files reviewed.")
+    payload = {**report, "commit_sha": result.get("commit_sha")}
+    st.download_button("Download health report", json.dumps(payload, indent=2, ensure_ascii=False),
+                       "repomind-health.json", "application/json", key=key)
+
+
 def render_repo_inventory(result):
     overview = result.get("inventory")
     if overview is None:
@@ -303,6 +326,7 @@ font-size:.9rem;color:#e2e8f0;'>
         if data.get("commit_sha"):
             st.caption("Analyzed commit: " + data["commit_sha"])
         render_repo_inventory(data)
+        render_health_report(data, 'overview_health_report')
         issues = data.get("issues", [])
         crit = sum(1 for i in issues if i.get("report", {}).get("severity") == "critical")
         high = sum(1 for i in issues if i.get("report", {}).get("severity") == "high")
@@ -629,6 +653,7 @@ with tab_parallel:
         if pr.get("commit_sha"):
             st.caption("Analyzed commit: " + pr["commit_sha"])
         render_repo_inventory(pr)
+        render_health_report(pr, 'parallel_health_report')
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("🐞 Issues found", pr.get("total_issues", 0))
         c2.metric("🔧 Fixes generated", pr.get("issues_with_fixes", 0))

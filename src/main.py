@@ -14,6 +14,7 @@ from src.tools.dependency_graph import build_dependency_map
 from src.tools.file_prioritizer import prioritize_files
 from src.tools.file_tools import read_file
 from src.utils.repo_filter import filter_repo_files
+from src.utils.repo_health import health_report
 from src.utils.repo_inventory import inventory
 from src.utils.repo_parser import get_repo_structure
 
@@ -78,6 +79,7 @@ def analyze_repository(repo_url: str, force_refresh: bool = False, github_token:
         # 1. Parse + filter
         all_files = get_repo_structure(temp_dir)
         overview = inventory(all_files)
+        health = health_report(temp_dir, all_files)
         commit_sha = cloned_repo.head.commit.hexsha if hosted_review() else None
         files = filter_repo_files(all_files)
         logger.info(f"Found {len(files)} Python source files after filtering")
@@ -85,7 +87,9 @@ def analyze_repository(repo_url: str, force_refresh: bool = False, github_token:
         if not files:
             return {
                 **_empty_result(temp_dir, repo_url, "Repository overview prepared from its file structure."),
-                "inventory": overview, "commit_sha": commit_sha, "source_files_found": 0, "files_analyzed": 0,
+                "inventory": overview,
+                "health_report": health, "commit_sha": commit_sha,
+                "source_files_found": 0, "files_analyzed": 0,
                 "review_status": "inventory_only",
             }
 
@@ -144,6 +148,7 @@ def analyze_repository(repo_url: str, force_refresh: bool = False, github_token:
             "source_files_found": len(files),
             "files_analyzed": files_analyzed,
             "inventory": overview,
+            "health_report": health,
             "review_status": review_status,
             "dependency_map": dep_map,
             "repo_url": repo_url,

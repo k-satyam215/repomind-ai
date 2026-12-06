@@ -344,3 +344,15 @@ MIT — see [LICENSE](LICENSE) for details.
 [GitHub](https://github.com/k-satyam215) · [LinkedIn](https://www.linkedin.com/in/satyam-kumar-266b38254)
 
 </div>
+
+### Repo Health Report
+
+Every hosted repository analysis includes a deterministic health report. It
+checks relative links in the root README, checked-in local GitHub Actions
+references, and agreement between a literal `.python-version` pin and Docker's
+literal Python base version. Each finding has a rule, file, line, evidence and
+a next step. Export JSON to keep the analyzed commit and findings together.
+
+These checks do not execute repository code or require an LLM. Files and
+finding counts are bounded. Dynamic workflow targets, version arguments and
+unsupported Markdown forms are outside the check scope.
