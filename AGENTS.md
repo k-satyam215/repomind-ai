@@ -10,9 +10,9 @@
 ## What the agent does
 
 RepoMind has an autonomous research/benchmark graph and a review-first hosted workflow.
-The hosted workflow analyses a public GitHub Python repository, or an authorised private
-repository with a fine-grained read-only token, then presents review-ready diff previews.
-It does not push commits or create GitHub pull requests.
+The hosted workflow analyses public GitHub Python repositories and presents
+downloadable, untested diff previews. Private PAT intake, patch application and
+repository execution are disabled in the hosted image.
 
 ```
 Clone repo
@@ -171,8 +171,7 @@ Live at `GET /metrics` on the backend.
 1. `create_sandbox_copy(repo_path)` — `shutil.copytree` excluding `.git`
 2. All patches applied to sandbox
 3. pytest runs on the sandbox with RepoMind credentials removed from its environment
-4. The hosted UI shows a diff preview and applies changes only after explicit approval
-   to the temporary analysis workspace; it does not commit, push or open a PR
+4. The hosted UI offers diff previews for export. It does not apply changes or run tests.
 5. On failure or exception: sandbox deleted in `reflect` node's `finally` block
 
 This guarantees zero artifacts from failed fix attempts. The local executor is an

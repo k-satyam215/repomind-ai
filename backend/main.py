@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from src.api.routes import router
+from src.core.config import hosted_review
 from src.core.logger import get_logger
 
 logger = get_logger("RepoMind.API")
@@ -60,14 +61,15 @@ def health_detailed():
     checks["groq_api_key"] = "ok" if os.getenv("GROQ_API_KEY") else "missing"
 
     # Check: MCP server reachable
-    mcp_url = os.getenv("MCP_URL", "http://localhost:9000/tool")
-    try:
-        import urllib.request
-        mcp_base = mcp_url.replace("/tool", "/docs")
-        with urllib.request.urlopen(mcp_base, timeout=2):
-            checks["mcp_server"] = "ok"
-    except Exception:
-        checks["mcp_server"] = "unreachable"
+    if not hosted_review():
+        mcp_url = os.getenv("MCP_URL", "http://localhost:9000/tool")
+        try:
+            import urllib.request
+            mcp_base = mcp_url.replace("/tool", "/docs")
+            with urllib.request.urlopen(mcp_base, timeout=2):
+                checks["mcp_server"] = "ok"
+        except Exception:
+            checks["mcp_server"] = "unreachable"
 
     # Check: memory directory writable
     try:

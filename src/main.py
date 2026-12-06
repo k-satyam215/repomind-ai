@@ -7,7 +7,7 @@ import git
 from src.agents.bug_detector import GroqProviderError, detect_bugs
 from src.agents.repo_analyzer import analyze_repo_structure
 from src.core.cache import cache_get, cache_set
-from src.core.config import MAX_ANALYSIS_FILES, REPO_WORKSPACE_ROOT
+from src.core.config import MAX_ANALYSIS_FILES, REPO_WORKSPACE_ROOT, hosted_review
 from src.core.logger import get_logger
 from src.core.security import build_authenticated_clone_url, redact_token, strip_token_from_git_config
 from src.tools.dependency_graph import build_dependency_map
@@ -49,8 +49,13 @@ def analyze_repository(repo_url: str, force_refresh: bool = False, github_token:
     # output can expose sensitive architecture and issue details, so a run
     # authorised with a PAT must never read from or write to a URL-only cache.
     # Public runs still use the cache normally.
-    github_token = github_token or os.getenv("GITHUB_TOKEN")
-    use_shared_cache = not bool(github_token)
+    if hosted_review():
+        if github_token:
+            raise ValueError("Hosted review accepts public repositories only.")
+        github_token = None
+    else:
+        github_token = github_token or os.getenv("GITHUB_TOKEN")
+    use_shared_cache = not hosted_review() and not bool(github_token)
 
     # ── Cache lookup ────────────────────────────────────────────────
     if use_shared_cache and not force_refresh:
@@ -65,7 +70,7 @@ def analyze_repository(repo_url: str, force_refresh: bool = False, github_token:
     logger.info(f"Cloning: {repo_url} → {temp_dir}")
 
     try:
-        git.Repo.clone_from(clone_url, temp_dir)
+        cloned_repo = git.Repo.clone_from(clone_url, temp_dir, **({"depth": 1} if hosted_review() else {}))
         strip_token_from_git_config(temp_dir)
         logger.info("Clone complete")
 
@@ -127,7 +132,8 @@ def analyze_repository(repo_url: str, force_refresh: bool = False, github_token:
             "files_analyzed": len(priority_files),
             "dependency_map": dep_map,
             "repo_url": repo_url,
-            "cache_hit": False
+            "cache_hit": False,
+            "commit_sha": cloned_repo.head.commit.hexsha if hosted_review() else None
         }
 
         # Private-token runs deliberately bypass shared Redis caching.  The

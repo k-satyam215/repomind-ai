@@ -149,3 +149,29 @@ class TestMetricsRoute:
         res = client.get("/metrics")
         assert res.status_code == 200
         assert res.json()["integrations"]["langsmith"]["url"] == "https://smith.langchain.com/"
+
+class TestHostedReviewPolicy:
+    @patch.dict("os.environ", {"REPOMIND_HOSTED_REVIEW": "true"})
+    @patch("src.api.routes.apply_approved_fixes")
+    def test_write_is_denied_before_any_apply_call(self, apply):
+        response = client.post("/fix/approve", json={
+            "repo_path": "unused", "approved_fixes": {"module.py": "x = 1"},
+        })
+        assert response.status_code == 403
+        apply.assert_not_called()
+
+    @patch.dict("os.environ", {"REPOMIND_HOSTED_REVIEW": "true"})
+    @patch("src.api.routes.analyze_repository")
+    def test_hosted_mode_rejects_private_token_on_all_analysis_routes(self, analyze):
+        for path in ("/analyze", "/analyze/stream", "/analyze/parallel"):
+            response = client.post(path, json={
+                "repo_url": "https://github.com/owner/repo",
+                "github_token": "test-placeholder",
+            })
+            assert response.status_code == 403
+        analyze.assert_not_called()
+
+    @patch.dict("os.environ", {"REPOMIND_HOSTED_REVIEW": "true"})
+    def test_hosted_mode_requests_a_repository_homepage(self):
+        response = client.post("/analyze", json={"repo_url": "https://github.com/owner/repo/issues"})
+        assert response.status_code == 422

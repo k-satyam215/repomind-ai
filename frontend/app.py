@@ -7,6 +7,9 @@ from pathlib import Path
 import requests
 import streamlit as st
 
+from src.core.config import hosted_review
+
+HOSTED_REVIEW = hosted_review()
 BACKEND = os.getenv("BACKEND_URL", "http://localhost:8000")
 ASSETS_DIR = Path(__file__).resolve().parents[1] / "assets"
 BRAIN_HERO_PATH = ASSETS_DIR / "neural-brain-hero.png"
@@ -17,6 +20,9 @@ if BRAIN_HERO_PATH.is_file():
     ).decode("ascii")
 
 st.set_page_config(page_title="RepoMind AI", page_icon="🤖", layout="wide")
+if HOSTED_REVIEW:
+    st.info("Public repository review. Source snippets are sent to the model provider. "
+            "Diffs are untested proposals for download and independent review.")
 
 st.markdown("""
 <style>
@@ -141,14 +147,11 @@ for key, default in [
 # TAB 1 — Standard Analyze
 # ══════════════════════════════════════════════════════════════════════════════
 with tab_analyze:
-    st.markdown(
-        '<p class="section-note">Start with a public repository, or use a fine-grained '
-        'read-only token for a private one.</p>',
-        unsafe_allow_html=True,
-    )
+    st.caption("Analyze a public GitHub Python repository." if HOSTED_REVIEW else
+               "Analyze a public repository or use a scoped read-only token in a trusted local environment.")
     repo = st.text_input("🔗 GitHub Repository URL", key="repo_url_standard",
                          placeholder="https://github.com/owner/repo")
-    github_token = st.text_input(
+    github_token = None if HOSTED_REVIEW else st.text_input(
         "GitHub personal access token (optional)", type="password", key="github_token_standard",
         placeholder="github_pat_...",
         help=(
@@ -211,7 +214,7 @@ with tab_analyze:
                         stage = payload.get("stage", "")
                         message = payload.get("message", "")
 
-                        pct, label = stage_progress.get(stage, (bar, message))
+                        pct, label = stage_progress.get(stage, (5, message))
                         bar.progress(int(pct))
                         # message can carry a backend error string on the
                         # "error" stage, which may echo parts of a git error
@@ -256,13 +259,15 @@ font-size:.9rem;color:#e2e8f0;'>
 
     data = st.session_state.analysis_data
     if data:
+        if data.get("commit_sha"):
+            st.caption("Analyzed commit: " + data["commit_sha"])
         issues = data.get("issues", [])
         crit = sum(1 for i in issues if i.get("report", {}).get("severity") == "critical")
         high = sum(1 for i in issues if i.get("report", {}).get("severity") == "high")
         med  = sum(1 for i in issues if i.get("report", {}).get("severity") == "medium")
 
         c1, c2, c3, c4 = st.columns(4)
-        c1.metric("📁 Files scanned", len(issues))
+        c1.metric("📁 Python files found", data.get("source_files_found", "—"))
         c2.metric("🔴 Critical", crit)
         c3.metric("🟠 High", high)
         c4.metric("🟡 Medium", med)
@@ -281,7 +286,7 @@ font-size:.9rem;color:#e2e8f0;'>
                 report = issue["report"]
                 sev = report.get("severity", "medium")
                 conf = report.get("confidence", 0.0)
-                btype = report.get("bug_type", "other")
+                btype = html.escape(str(report.get("bug_type", "other")))
 
                 with st.expander(
                     f"📄 `{issue['file']}` — {sev.upper()}  (confidence {conf:.0%})",
@@ -363,27 +368,32 @@ font-size:.9rem;color:#e2e8f0;'>
                         st.code(fr["diff"], language="diff")
 
                         # Human-in-the-loop approve/reject
-                        st.markdown('<div class="approve-box">', unsafe_allow_html=True)
-                        st.markdown("**Apply this fix to the repo?**")
-                        ca, cr = st.columns(2)
-                        with ca:
-                            if st.button("✅ Approve & Apply", key=f"approve_{idx}"):
-                                try:
-                                    ap = requests.post(f"{BACKEND}/fix/approve", json={
-                                        "repo_path": data["repo_path"],
-                                        "approved_fixes": {fr["file"]: fr["new"]}
-                                    })
-                                    if ap.status_code == 200:
-                                        st.success(f"✅ Fix applied to `{fr['file']}`")
-                                    else:
-                                        st.error(ap.json().get("detail", "Apply failed"))
-                                except Exception as e:
-                                    st.error(str(e))
-                        with cr:
-                            if st.button("❌ Reject", key=f"reject_{idx}"):
-                                del st.session_state.fix_results[idx]
-                                st.rerun()
-                        st.markdown("</div>", unsafe_allow_html=True)
+                        if HOSTED_REVIEW:
+                            st.caption("Preview only · tests not run")
+                            st.download_button("Download diff", fr["diff"] + "\n",
+                                               "repomind-preview.diff", "text/plain", key=f"export_{idx}")
+                        else:
+                            st.markdown('<div class="approve-box">', unsafe_allow_html=True)
+                            st.markdown("**Apply this fix to the repo?**")
+                            ca, cr = st.columns(2)
+                            with ca:
+                                if st.button("✅ Approve & Apply", key=f"approve_{idx}"):
+                                    try:
+                                        ap = requests.post(f"{BACKEND}/fix/approve", json={
+                                            "repo_path": data["repo_path"],
+                                            "approved_fixes": {fr["file"]: fr["new"]}
+                                        })
+                                        if ap.status_code == 200:
+                                            st.success(f"✅ Fix applied to `{fr['file']}`")
+                                        else:
+                                            st.error(ap.json().get("detail", "Apply failed"))
+                                    except Exception as e:
+                                        st.error(str(e))
+                            with cr:
+                                if st.button("❌ Reject", key=f"reject_{idx}"):
+                                    del st.session_state.fix_results[idx]
+                                    st.rerun()
+                            st.markdown("</div>", unsafe_allow_html=True)
 
                         with st.expander("📂 Full fixed file"):
                             st.code(fr["new"], language="python")
@@ -398,29 +408,34 @@ font-size:.9rem;color:#e2e8f0;'>
                             st.markdown(f"**`{fname}`**")
                             st.code(diff_txt, language="diff")
 
-                        st.markdown('<div class="approve-box">', unsafe_allow_html=True)
-                        st.markdown(f"**Apply changes to {len(pa['diffs'])} file(s)?**")
-                        ma, mr = st.columns(2)
-                        with ma:
-                            if st.button("✅ Approve All & Apply", key=f"mf_approve_{idx}"):
-                                try:
-                                    ap = requests.post(f"{BACKEND}/fix/approve", json={
-                                        "repo_path": pa["repo_path"],
-                                        "approved_fixes": pa["fixed_files"]
-                                    })
-                                    if ap.status_code == 200:
-                                        applied = ap.json().get("applied", [])
-                                        st.success(f"✅ Applied: {', '.join(applied)}")
-                                        del st.session_state.pending_approvals[idx]
-                                    else:
-                                        st.error(ap.json().get("detail", "Apply failed"))
-                                except Exception as e:
-                                    st.error(str(e))
-                        with mr:
-                            if st.button("❌ Reject All", key=f"mf_reject_{idx}"):
-                                del st.session_state.pending_approvals[idx]
-                                st.rerun()
-                        st.markdown("</div>", unsafe_allow_html=True)
+                        if HOSTED_REVIEW:
+                            st.caption("Preview only · tests not run")
+                            st.download_button("Download diff", "\n".join(pa["diffs"].values()) + "\n",
+                                               "repomind-preview.diff", "text/plain", key=f"mf_export_{idx}")
+                        else:
+                            st.markdown('<div class="approve-box">', unsafe_allow_html=True)
+                            st.markdown(f"**Apply changes to {len(pa['diffs'])} file(s)?**")
+                            ma, mr = st.columns(2)
+                            with ma:
+                                if st.button("✅ Approve All & Apply", key=f"mf_approve_{idx}"):
+                                    try:
+                                        ap = requests.post(f"{BACKEND}/fix/approve", json={
+                                            "repo_path": pa["repo_path"],
+                                            "approved_fixes": pa["fixed_files"]
+                                        })
+                                        if ap.status_code == 200:
+                                            applied = ap.json().get("applied", [])
+                                            st.success(f"✅ Applied: {', '.join(applied)}")
+                                            del st.session_state.pending_approvals[idx]
+                                        else:
+                                            st.error(ap.json().get("detail", "Apply failed"))
+                                    except Exception as e:
+                                        st.error(str(e))
+                            with mr:
+                                if st.button("❌ Reject All", key=f"mf_reject_{idx}"):
+                                    del st.session_state.pending_approvals[idx]
+                                    st.rerun()
+                            st.markdown("</div>", unsafe_allow_html=True)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -495,28 +510,33 @@ with tab_stream:
         st.markdown("#### 🛠 Generated diff")
         st.code(sf.get("diff", ""), language="diff")
 
-        st.markdown('<div class="approve-box">', unsafe_allow_html=True)
-        st.markdown("**Apply this fix?**")
-        sc1, sc2 = st.columns(2)
-        with sc1:
-            if st.button("✅ Approve & Apply", key="stream_approve"):
-                try:
-                    ap = requests.post(f"{BACKEND}/fix/approve", json={
-                        "repo_path": sf["repo_path"],
-                        "approved_fixes": {sf["file"]: sf["fix"]}
-                    })
-                    if ap.status_code == 200:
-                        st.success(f"✅ Applied to `{sf['file']}`")
-                        st.session_state.stream_fix = {}
-                    else:
-                        st.error(ap.json().get("detail", "Apply failed"))
-                except Exception as e:
-                    st.error(str(e))
-        with sc2:
-            if st.button("❌ Discard", key="stream_reject"):
-                st.session_state.stream_fix = {}
-                st.rerun()
-        st.markdown("</div>", unsafe_allow_html=True)
+        if HOSTED_REVIEW:
+            st.caption("Preview only · tests not run")
+            st.download_button("Download diff", sf.get("diff", "") + "\n",
+                               "repomind-preview.diff", "text/plain", key="stream_export")
+        else:
+            st.markdown('<div class="approve-box">', unsafe_allow_html=True)
+            st.markdown("**Apply this fix?**")
+            sc1, sc2 = st.columns(2)
+            with sc1:
+                if st.button("✅ Approve & Apply", key="stream_approve"):
+                    try:
+                        ap = requests.post(f"{BACKEND}/fix/approve", json={
+                            "repo_path": sf["repo_path"],
+                            "approved_fixes": {sf["file"]: sf["fix"]}
+                        })
+                        if ap.status_code == 200:
+                            st.success(f"✅ Applied to `{sf['file']}`")
+                            st.session_state.stream_fix = {}
+                        else:
+                            st.error(ap.json().get("detail", "Apply failed"))
+                    except Exception as e:
+                        st.error(str(e))
+            with sc2:
+                if st.button("❌ Discard", key="stream_reject"):
+                    st.session_state.stream_fix = {}
+                    st.rerun()
+            st.markdown("</div>", unsafe_allow_html=True)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -524,14 +544,12 @@ with tab_stream:
 # ══════════════════════════════════════════════════════════════════════════════
 with tab_parallel:
     st.subheader("🚀 Parallel Issue Processing")
-    st.caption(
-        "All bugs are detected and fixed simultaneously using async parallel processing. "
-        "Each fix is previewed before applying — no changes without your approval."
-    )
+    st.caption("Generate candidate diffs in parallel for independent review." if HOSTED_REVIEW else
+               "Review candidate changes before applying them in the local workspace.")
 
     p_repo = st.text_input("🔗 GitHub URL", key="parallel_repo",
                            placeholder="https://github.com/owner/repo")
-    p_github_token = st.text_input(
+    p_github_token = None if HOSTED_REVIEW else st.text_input(
         "GitHub personal access token (optional)", type="password", key="github_token_parallel",
         placeholder="github_pat_...",
         help=(
@@ -564,6 +582,8 @@ with tab_parallel:
 
     pr = st.session_state.parallel_results
     if pr:
+        if pr.get("commit_sha"):
+            st.caption("Analyzed commit: " + pr["commit_sha"])
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("🐞 Issues found", pr.get("total_issues", 0))
         c2.metric("🔧 Fixes generated", pr.get("issues_with_fixes", 0))
@@ -593,9 +613,10 @@ with tab_parallel:
                     st.warning(p.get("error", "Fix generation failed"))
                     continue
 
+                btype = html.escape(str(report.get("bug_type", "other")))
                 st.markdown(
                     f"{sev_badge(sev)} &nbsp; <span style='color:#94a3b8;font-size:.85rem;'>"
-                    f"confidence {report.get('confidence',0):.0%} · {report.get('bug_type','other')}</span>",
+                    f"confidence {report.get('confidence',0):.0%} · {btype}</span>",
                     unsafe_allow_html=True
                 )
                 st.markdown(f"**Bug:** {report.get('bug', '')}")
@@ -606,27 +627,32 @@ with tab_parallel:
                         st.markdown(f"**`{fname}`**")
                         st.code(diff_txt, language="diff")
 
-                    st.markdown('<div class="approve-box">', unsafe_allow_html=True)
-                    st.markdown(f"**Apply {len(diffs)} file change(s)?**")
-                    pa_col, pr_col = st.columns(2)
-                    with pa_col:
-                        if st.button("✅ Approve & Apply", key=f"p_approve_{idx}"):
-                            try:
-                                ap = requests.post(f"{BACKEND}/fix/approve", json={
-                                    "repo_path": repo_path,
-                                    "approved_fixes": fixed_files
-                                })
-                                if ap.status_code == 200:
-                                    applied = ap.json().get("applied", [])
-                                    st.success(f"Applied: {', '.join(applied)}")
-                                else:
-                                    st.error(ap.json().get("detail", "Apply failed"))
-                            except Exception as e:
-                                st.error(str(e))
-                    with pr_col:
-                        if st.button("❌ Skip", key=f"p_reject_{idx}"):
-                            st.info("Skipped.")
-                    st.markdown("</div>", unsafe_allow_html=True)
+                    if HOSTED_REVIEW:
+                        st.caption("Preview only · tests not run")
+                        st.download_button("Download diff", "\n".join(diffs.values()) + "\n",
+                                           "repomind-preview.diff", "text/plain", key=f"p_export_{idx}")
+                    else:
+                        st.markdown('<div class="approve-box">', unsafe_allow_html=True)
+                        st.markdown(f"**Apply {len(diffs)} file change(s)?**")
+                        pa_col, pr_col = st.columns(2)
+                        with pa_col:
+                            if st.button("✅ Approve & Apply", key=f"p_approve_{idx}"):
+                                try:
+                                    ap = requests.post(f"{BACKEND}/fix/approve", json={
+                                        "repo_path": repo_path,
+                                        "approved_fixes": fixed_files
+                                    })
+                                    if ap.status_code == 200:
+                                        applied = ap.json().get("applied", [])
+                                        st.success(f"Applied: {', '.join(applied)}")
+                                    else:
+                                        st.error(ap.json().get("detail", "Apply failed"))
+                                except Exception as e:
+                                    st.error(str(e))
+                        with pr_col:
+                            if st.button("❌ Skip", key=f"p_reject_{idx}"):
+                                st.info("Skipped.")
+                        st.markdown("</div>", unsafe_allow_html=True)
                 else:
                     st.info("No diff generated — file may already be correct.")
 
@@ -636,7 +662,7 @@ with tab_parallel:
 # ══════════════════════════════════════════════════════════════════════════════
 with tab_metrics:
     st.subheader("📊 Live Pipeline Observability")
-    st.caption("Data from `GET /metrics` — updates after each run")
+    st.caption("Metrics from recorded graph runs. Hosted previews are untested.")
 
     if st.button("🔄 Refresh", key="metrics_refresh"):
         st.rerun()

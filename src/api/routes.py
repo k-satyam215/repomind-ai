@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
@@ -8,6 +9,7 @@ from pydantic import BaseModel, field_validator
 
 from src.agents.fix_generator import generate_fix, generate_fix_stream, generate_multi_file_fix
 from src.agents.parallel_processor import apply_approved_fixes, process_issues_parallel
+from src.core.config import hosted_review
 from src.core.logger import get_logger
 from src.core.security import managed_file_path, managed_repo_path
 from src.main import analyze_repository
@@ -19,8 +21,27 @@ logger = get_logger("RepoMind.Routes")
 router = APIRouter()
 
 
+_GITHUB_REPOSITORY = re.compile(r"https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/?", re.ASCII)
+
+
+def _guard_hosted_analysis(repo_url: str, github_token: str | None) -> None:
+    if not hosted_review():
+        return
+    if github_token:
+        raise HTTPException(status_code=403, detail="Hosted review accepts public repositories only.")
+    slug = repo_url.rstrip("/").rsplit("/", 1)[-1]
+    if not _GITHUB_REPOSITORY.fullmatch(repo_url) or slug in {".", ".."}:
+        raise HTTPException(status_code=422, detail="Enter a GitHub repository homepage URL.")
+
+
 def _repo_file(repo_path: str, file: str) -> str:
     """Resolve an API-supplied file path inside a RepoMind-managed clone only."""
+    if hosted_review():
+        from pathlib import PurePath
+
+        candidate = PurePath(file)
+        if candidate.suffix != ".py" or any(part.startswith(".") for part in candidate.parts):
+            raise ValueError("Hosted review previews Python source files only.")
     return str(managed_file_path(repo_path, file))
 
 
@@ -99,6 +120,7 @@ async def analyze_stream(req: RepoRequest):
 
     from src.core.cache import cache_get
 
+    _guard_hosted_analysis(req.repo_url, req.github_token)
     logger.info(f"Stream analyze request: {req.repo_url}")
 
     def _event(stage: str, message: str, data: dict = None) -> str:
@@ -110,7 +132,7 @@ async def analyze_stream(req: RepoRequest):
     async def _generator():
         # PAT-authorised runs must bypass the URL-only shared cache; see
         # analyze_repository() for the matching write-side guard.
-        if not (req.github_token or os.getenv("GITHUB_TOKEN")):
+        if not hosted_review() and not (req.github_token or os.getenv("GITHUB_TOKEN")):
             cached = cache_get(req.repo_url)
             if cached:
                 yield _event("cache", "⚡ Served from Redis cache — instant result!")
@@ -126,14 +148,6 @@ async def analyze_stream(req: RepoRequest):
 
         # Run blocking analysis in thread pool
 
-        progress_stages = [
-            ("parse",     "🔍 Parsing repository file structure..."),
-            ("deps",      "🕸️  Building dependency graph..."),
-            ("analyze",   "🧠 Analyzing architecture with LLM..."),
-            ("prioritize","📊 Prioritizing files by importance..."),
-            ("detect",    "🐛 Running bug detection on each file..."),
-        ]
-
         result_holder = {}
         error_holder = {}
 
@@ -147,14 +161,9 @@ async def analyze_stream(req: RepoRequest):
         thread = threading.Thread(target=_run)
         thread.start()
 
-        # Stream fake progress while analysis runs in background
-        stage_idx = 0
         while thread.is_alive():
-            if stage_idx < len(progress_stages):
-                stage, msg = progress_stages[stage_idx]
-                yield _event(stage, msg)
-                stage_idx += 1
-            await asyncio.sleep(3)  # send update every 3s
+            yield ": analysis running\n\n"
+            await asyncio.sleep(3)
 
         thread.join()
 
@@ -187,6 +196,7 @@ async def analyze_stream(req: RepoRequest):
 
 @router.post("/analyze")
 def analyze(req: RepoRequest):
+    _guard_hosted_analysis(req.repo_url, req.github_token)
     logger.info(f"Analyze request: {req.repo_url}")
     try:
         result = analyze_repository(req.repo_url, github_token=req.github_token)
@@ -273,6 +283,8 @@ def approve_fix(req: ApproveFixRequest):
     Human-in-the-loop: apply user-approved fixes to the repo.
     This endpoint is called ONLY after the user clicks 'Approve & Apply' in the UI.
     """
+    if hosted_review():
+        raise HTTPException(status_code=403, detail="Hosted review is export-only. Download the diff for review.")
     logger.info(f"Applying {len(req.approved_fixes)} approved fix(es) to {req.repo_path}")
     try:
         repo_path = str(managed_repo_path(req.repo_path))
@@ -346,6 +358,7 @@ async def analyze_parallel(req: ParallelAnalyzeRequest):
     Analyze repo + process all issues in parallel (async).
     Returns per-issue fix previews with diffs — no changes applied until user approves.
     """
+    _guard_hosted_analysis(req.repo_url, req.github_token)
     logger.info(f"Parallel analyze request: {req.repo_url}")
     try:
         # Step 1: clone + detect (blocking, run in executor)

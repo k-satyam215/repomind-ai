@@ -54,34 +54,20 @@ or private repositories when a scoped read-only token is supplied:
 7. **Runs pytest** on the sandboxed repo via the MCP tool layer
 8. **Reflects** on test failures and retries with a revised strategy (up to 3 cycles) — or stops if the planner determines the bug is unfixable
 9. **Processes all detected issues** — not just the first one; each issue has its own retry loop
-10. **Shows a reviewable diff** and waits for explicit user approval before applying a preview to the
-    temporary analysis workspace
+10. **Returns reviewable diffs**. The public hosted flow offers these as downloadable previews.
 11. **Records metrics** — fix success rate, retry distribution, stage latency, severity breakdown — served at `/metrics`
 
-## Private repositories and safe review
+## Hosted review and trusted local execution
 
-RepoMind supports private repositories through a fine-grained GitHub personal access token (PAT).
-Use the smallest possible permission set:
+The hosted image runs in review-only mode. It accepts public GitHub repositories
+and returns downloadable candidate diffs. Source snippets are sent to the model
+provider. The preview flow does not execute project tests, apply changes, or open
+pull requests. Each hosted analysis uses a fresh shallow clone and returns the
+analyzed commit SHA. Repository inventory skips symlinks and Git metadata.
 
-1. In GitHub, create a **fine-grained** token with access to **only the repository** you intend to analyze.
-2. Grant **Repository contents: Read-only**. GitHub adds **Metadata: Read-only** automatically.
-3. In RepoMind, enter the HTTPS repository URL and paste the token into the masked **GitHub personal
-   access token (optional)** field.
-4. Review every finding and diff. Run the target repository's test suite before using any suggested fix.
-5. Revoke short-lived test tokens when the test is complete.
-
-Token-authorised analyses bypass the shared cache. The token is used only to authenticate cloning and is
-redacted from errors and logs. Do not grant write permissions for the current hosted workflow.
-
-### What “Approve & Apply” means
-
-In the current UI, approval writes the reviewed preview only to RepoMind's temporary cloned workspace.
-It does **not** commit, push, or open a pull request on GitHub. Copy the reviewed change into your branch,
-run your own tests, then commit and push through your normal Git workflow. A future PR integration should
-use an explicit approval screen, a new branch, least-privilege write access, and passing tests—not direct
-pushes to `main`.
-
----
+Trusted local development can use the separate LangGraph test workflow and a
+scoped read-only PAT. A filesystem copy keeps working trees separate. Use an
+isolated executor before running tests from untrusted repositories.
 
 ## Architecture
 
@@ -323,7 +309,7 @@ repomind-ai/
 - [x] Codex-style runtime verification + self-heal loop (fix → run → fix error → repeat)
 - [x] Docker Hub publish on version tag (CD pipeline)
 - [x] HuggingFace Spaces live demo deploy
-- [x] Private repository analysis with a masked, read-only fine-grained PAT field
+- [x] Trusted local private repository analysis with a scoped read-only PAT
 - [x] Token-authorised runs bypass the shared repository-analysis cache
 - [ ] JavaScript / TypeScript support
 - [ ] Cloud sandbox execution (E2B / Modal) — no local Docker dependency

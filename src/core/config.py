@@ -6,6 +6,10 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def hosted_review() -> bool:
+    return os.getenv("REPOMIND_HOSTED_REVIEW", "").strip().lower() in {"1", "true"}
+
+
 def _require(key: str) -> str:
     val = os.getenv(key)
     if not val:
@@ -29,7 +33,8 @@ GROQ_MODEL_FAST: str = os.getenv("GROQ_MODEL_FAST", "openai/gpt-oss-20b")
 LANGSMITH_API_KEY: str = os.getenv("LANGSMITH_API_KEY", "")
 LANGSMITH_PROJECT: str = os.getenv("LANGSMITH_PROJECT", "repomind-ai")
 LANGSMITH_TRACING_ENABLED: bool = bool(
-    LANGSMITH_API_KEY
+    not hosted_review()
+    and LANGSMITH_API_KEY
     and os.getenv("LANGSMITH_TRACING", "true").lower() == "true"
 )
 
@@ -67,4 +72,4 @@ REPO_WORKSPACE_ROOT: str = os.path.abspath(
 )
 # Runtime execution of a generated file is disabled by default. Pytest remains
 # the validation mechanism, preferably inside an external sandbox in production.
-RUN_RUNTIME_VALIDATION: bool = os.getenv("RUN_RUNTIME_VALIDATION", "false").lower() == "true"
+RUN_RUNTIME_VALIDATION: bool = not hosted_review() and os.getenv("RUN_RUNTIME_VALIDATION", "false").lower() == "true"
