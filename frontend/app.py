@@ -8,6 +8,7 @@ import requests
 import streamlit as st
 
 from src.core.config import hosted_review
+from src.utils.review_handoff import build_review_handoff
 
 HOSTED_REVIEW = hosted_review()
 BACKEND = os.getenv("BACKEND_URL", "http://localhost:8000")
@@ -65,93 +66,95 @@ label, [data-testid="stWidgetLabel"] p { color: #dbe7f5 !important;
     padding:16px; font-family:monospace; font-size:.82rem; line-height:1.6;
     max-height:400px; overflow-y:auto; color:#a5f3fc; }
 hr { border: 0; border-top: 1px solid #202c3e; }
-.hero { position:relative; overflow:hidden; text-align:center; padding: 28px 38px 26px;
-  border: 1px solid rgba(91,105,148,.24); border-radius: 24px;
-  background: linear-gradient(135deg, rgba(19,10,40,.54), rgba(5,8,15,.4) 42%, rgba(7,23,49,.58));
-  box-shadow: 0 28px 80px rgba(0,0,0,.32); margin: 0 0 28px; }
-.hero::before { content:""; position:absolute; width:460px; height:300px; left:-190px; top:-110px;
-  background:radial-gradient(circle, rgba(139,92,246,.22), transparent 67%); pointer-events:none; }
-.hero::after { content:""; position:absolute; width:460px; height:300px; right:-190px; bottom:-150px;
-  background:radial-gradient(circle, rgba(34,211,238,.18), transparent 67%); pointer-events:none; }
-.brain-mark { position:relative; z-index:1; width:136px; height:136px; margin:0 auto 4px;
-  display:grid; place-items:center; }
-.brain-art { width:130px; height:130px; object-fit:contain; filter:drop-shadow(0 0 22px rgba(34,211,238,.34));
-  animation: brain-float 5s ease-in-out infinite; }
-.brain-fallback { width:92px; height:92px; display:grid; place-items:center; border:1px solid #60a5fa;
-  border-radius:50%; color:#67e8f9; font-size:3rem; background:rgba(14,165,233,.08); }
-@keyframes brain-float { 0%,100% { transform:translateY(0); } 50% { transform:translateY(-5px); } }
-.hero-kicker { position:relative; z-index:1; color:#a5b4fc; font-size:.72rem; font-weight:800;
-  letter-spacing:.22em; text-transform:uppercase; }
-.hero-kicker b { color:#60a5fa; font-weight:800; }
-.hero-copy { position:relative; z-index:1; color:#cbd5e1; max-width:620px; font-size:1.08rem;
-  line-height:1.55; margin:14px auto 0; }
-.hero h1 { position:relative; z-index:1; }
-.trust-chip { display:inline-block; color:#b6f5d8; border:1px solid rgba(52,211,153,.38); border-radius:999px;
-  background:rgba(16,185,129,.08); padding:5px 11px; font-size:.76rem; margin:14px 6px 0 0; }
-[data-testid="stTabs"] { margin-bottom: 14px; }
-[data-testid="stTabs"] button { color:#93a5bd; font-weight:700; border-radius: 8px 8px 0 0; padding: 0 2px; }
-[data-testid="stTabs"] button[aria-selected="true"] { color: #7dd3fc; border-bottom-color: #38bdf8; }
-[data-testid="stExpander"] { border-color:#273449 !important; border-radius:12px !important;
-  background:#0c111b !important; }
-.section-note { color:#8fa3bc; font-size:.94rem; margin:0 0 1.2rem; }
-@media (max-width: 700px) { .block-container { padding:1rem 1rem 3rem; }
-  .hero { padding:30px 20px 26px; } .brain-mark { width:114px; height:114px; }
-  .brain-art { width:108px; height:108px; } }
+.hero {
+  display:grid; grid-template-columns:minmax(0, 1fr) minmax(180px, 32%); align-items:center;
+  gap:28px; overflow:hidden; padding:clamp(24px, 4vw, 54px); border:1px solid #26344a;
+  border-radius:24px; background:radial-gradient(ellipse at 83% 48%, #163147, transparent 55%), #0d1522;
+  margin:0 0 12px; animation: workspace-enter .4s ease-out both;
+}
+.hero h1 { font-size:clamp(2.6rem, 5vw, 4.25rem) !important; }
+.hero-copy { color:#b9c8da; max-width:34rem; font-size:1.05rem; line-height:1.55; margin:14px 0 0; }
+.brain-mark { display:grid; place-items:center; min-width:0; }
+.brain-art { width:min(100%, 218px); aspect-ratio:1; object-fit:contain;
+  filter:drop-shadow(0 0 24px rgba(34,211,238,.28)); }
+[data-testid="stTabs"] [role="tablist"] {
+  gap:6px; padding:4px; border:1px solid #26344a; border-radius:12px; background:#0d1522;
+}
+[data-testid="stTabs"] button { color:#b8c7da; font-weight:700; border-radius:8px; padding:0 12px; }
+[data-testid="stTabs"] button[aria-selected="true"] { color:#a9e8ff; background:#192d42; }
+[data-testid="stAppViewContainer"] button:focus-visible { outline:2px solid #7dd3fc; outline-offset:2px; }
+[data-testid="stExpander"] { border-color:#273449; border-radius:12px; background:#0c111b; }
+.section-note { color:#99aec7; font-size:.94rem; margin:0 0 1.2rem; }
+@keyframes workspace-enter { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
+@media (max-width: 640px) {
+  .block-container { padding-left:1rem; padding-right:1rem; }
+  .hero { grid-template-columns:minmax(0, 1fr); gap:14px; }
+  .brain-mark { display:none; }
+  [data-testid="stTabs"] button { padding:0 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero { animation:none; }
+  .stButton>button { transition:none; }
+  .stButton>button:hover { transform:none; }
+}
 </style>
 """, unsafe_allow_html=True)
 
 
 def sev_badge(sev: str) -> str:
-    s = (sev or "medium").lower()
-    return f'<span class="sev-{s}">{s.upper()}</span>'
+    severity = str(sev).lower()
+    if severity not in {"critical", "high", "medium"}:
+        severity = "medium"
+    return f'<span class="sev-{severity}">{severity.upper()}</span>'
 
 
-# ─── Header ─────────────────────────────────────────────────────────────────
 brain_visual = (
-    f'<img class="brain-art" src="{BRAIN_HERO_SRC}" alt="Neural brain" />'
-    if BRAIN_HERO_SRC
-    else '<div class="brain-fallback" aria-label="Neural brain">◉</div>'
+    f'<img class="brain-art" src="{BRAIN_HERO_SRC}" alt="" />' if BRAIN_HERO_SRC else ""
 )
-
-st.markdown("""
-<div class="hero">
-  <div class="brain-mark" aria-hidden="true">
-    __BRAIN_VISUAL__
+st.markdown(f"""
+<section class="hero" aria-label="RepoMind AI">
+  <div>
+    <h1>RepoMind <em>AI</em></h1>
+    <p class="hero-copy">Map a GitHub repository, inspect findings with file-level evidence,
+      and export a review handoff for your team.</p>
   </div>
-  <div class="hero-kicker">R E P O M I N D &nbsp; <b>● v1.6</b></div>
-  <h1>GitHub repository analysis,<br><em>code review &amp; safe fixes.</em></h1>
-  <p class="hero-copy">Find issues, review the fix, and stay in control—before code changes.</p>
-  <span class="trust-chip">● Sandbox-tested</span>
-  <span class="trust-chip">● Secret-safe execution</span>
-  <span class="trust-chip">● Approval required</span>
-</div>
-""".replace("__BRAIN_VISUAL__", brain_visual), unsafe_allow_html=True)
+  <div class="brain-mark" aria-hidden="true">{brain_visual}</div>
+</section>
+""", unsafe_allow_html=True)
 
 tab_analyze, tab_stream, tab_parallel, tab_metrics = st.tabs([
-    "🔍 Analyze", "⚡ Streaming Fix", "🚀 Parallel Mode", "📊 Observability"
+    "Repository review", "Streaming review", "Parallel review", "Observability"
 ])
+
 
 def render_health_report(result, key):
     report = result.get("health_report")
     if not report:
         return
 
-    st.subheader("Repo Health Report")
-    st.caption("Static checks for README links, local CI references and Python runtime pins. No repo code was run.")
+    st.subheader("Repository health")
+    st.caption("Static checks cover documentation links, CI references, runtime pins and package manager lockfiles.")
     findings = report["findings"]
-    st.write(f"{len(findings)} displayed finding(s)")
+    counts = st.columns(3)
+    counts[0].metric("Check types", len(report["checks"]))
+    counts[1].metric("Findings shown", len(findings))
+    counts[2].metric("Files skipped", report["skipped_count"])
     for finding in findings:
-        st.text(f"{finding['file']}:{finding['line']}  ·  {finding['rule']}")
-        st.text(finding["evidence"])
-        st.write(finding["next_step"])
-    if report["omitted_findings"] or report["skipped_count"]:
-        st.info(f"{report['omitted_findings']} findings omitted and "
-                f"{report['skipped_count']} files skipped by report limits.")
+        with st.container(border=True):
+            st.text(f"{finding['file']}:{finding['line']}  ·  {finding['rule']}")
+            st.text(finding["evidence"])
+            st.write(finding["next_step"])
+    if report["omitted_findings"]:
+        st.info(f"{report['omitted_findings']} additional findings exceeded the display limit.")
     if not findings:
         st.caption("These checks reported no findings in the files reviewed.")
+
     payload = {**report, "commit_sha": result.get("commit_sha")}
-    st.download_button("Download health report", json.dumps(payload, indent=2, ensure_ascii=False),
-                       "repomind-health.json", "application/json", key=key)
+    exports = st.columns(2)
+    exports[0].download_button("Download health JSON", json.dumps(payload, indent=2, ensure_ascii=False),
+                               "repomind-health.json", "application/json", key=key)
+    exports[1].download_button("Download review handoff", build_review_handoff(result),
+                               "repomind-review.txt", "text/plain", key=f"{key}_handoff")
 
 
 def render_repo_inventory(result):

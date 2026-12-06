@@ -349,9 +349,11 @@ MIT — see [LICENSE](LICENSE) for details.
 
 Every hosted repository analysis includes a deterministic health report. It
 checks relative links in the root README, checked-in local GitHub Actions
-references, and agreement between a literal `.python-version` pin and Docker's
-literal Python base version. Each finding has a rule, file, line, evidence and
-a next step. Export JSON to keep the analyzed commit and findings together.
+references, Python runtime pins, agreement between exact Node versions in
+`.nvmrc` and `.node-version`, and mismatches between a declared package manager
+and root lockfiles. Each finding has a rule, file, line, evidence and a next step.
+Download JSON for tooling or the plain-text handoff to share the analyzed
+commit, coverage limits and findings with a teammate.
 
 These checks do not execute repository code or require an LLM. Files and
 finding counts are bounded. Dynamic workflow targets, version arguments and

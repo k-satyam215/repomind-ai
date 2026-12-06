@@ -46,3 +46,28 @@ def test_large_readme_is_reported_as_skipped(tmp_path):
     report = health_report(str(tmp_path), files)
     assert report["skipped_files"] == ["README.md"]
     assert report["findings"] == []
+
+def test_node_runtime_and_package_manager_drift(tmp_path):
+    paths = fixture(tmp_path, {
+        ".nvmrc": "v20.19.0\n",
+        ".node-version": "22.14.0\n",
+        "package.json": '{\n  "packageManager": "pnpm@10.0.0"\n}',
+        "package-lock.json": "{}",
+    })
+    findings = health_report(str(tmp_path), paths)["findings"]
+    assert [(row["rule"], row["file"], row["line"]) for row in findings] == [
+        ("node-version-agreement", ".node-version", 1),
+        ("package-manager-lockfile", "package.json", 2),
+    ]
+    assert "package-lock.json" in findings[1]["evidence"]
+
+
+def test_node_alias_and_matching_lockfile_are_accepted(tmp_path):
+    paths = fixture(tmp_path, {
+        ".nvmrc": "lts/*\n",
+        ".node-version": "22.14.0\n",
+        "package.json": '{"packageManager":"pnpm@10.0.0"}',
+        "package-lock.json": "{}",
+        "pnpm-lock.yaml": "lockfileVersion: '9.0'",
+    })
+    assert health_report(str(tmp_path), paths)["findings"] == []

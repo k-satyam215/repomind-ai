@@ -1,4 +1,5 @@
 """Bounded, read-only repository checks with file and line evidence."""
+import json
 import posixpath
 import re
 from pathlib import Path
@@ -7,10 +8,20 @@ from urllib.parse import unquote, urlsplit
 _MAX_BYTES = 128 * 1024
 _MAX_WORKFLOWS = 20
 _MAX_FINDINGS = 50
-_CHECKS = ("readme-relative-links", "local-ci-references", "python-version-agreement")
+_CHECKS = (
+    "readme-relative-links", "local-ci-references", "python-version-agreement",
+    "node-version-agreement", "package-manager-lockfile",
+)
+_LOCKFILES = {
+    "npm": ("package-lock.json", "npm-shrinkwrap.json"),
+    "pnpm": ("pnpm-lock.yaml",),
+    "yarn": ("yarn.lock",),
+    "bun": ("bun.lock", "bun.lockb"),
+}
 _MARKDOWN_LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\((?P<target><[^>]+>|[^\s()]+)(?:\s+\"[^\"]*\")?\)")
 _CI_LOCAL = re.compile(r"""^\s*(?:-\s+)?uses:\s*['"]?(\./[\w./-]+)['"]?\s*(?:#.*)?$""")
 _DOCKER_PYTHON = re.compile(r"^\s*FROM\s+(?:docker\.io/library/)?python:(\d+\.\d+)(?=[.\s-]|$)", re.I)
+_NODE_VERSION = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 _PYTHON_VERSION = re.compile(r"^(\d+\.\d+)(?:\.\d+)?$")
 
 
@@ -113,6 +124,38 @@ def health_report(repo_path: str, files: list[str]) -> dict:
             line, version = bases[0]
             add(_CHECKS[2], "Dockerfile", line, f"Docker Python {version}; .python-version pins {pin[1]}",
                 "Align the runtime versions or document the intentional difference.")
+
+    if {".nvmrc", ".node-version"} <= paths:
+        pins = {}
+        for file in (".nvmrc", ".node-version"):
+            lines = _read_lines(root, file, skipped)
+            if len(lines) == 1 and (match := _NODE_VERSION.fullmatch(lines[0].strip())):
+                pins[file] = ".".join(match.groups())
+        if len(pins) == 2 and pins[".nvmrc"] != pins[".node-version"]:
+            add(_CHECKS[3], ".node-version", 1,
+                f".node-version pins {pins['.node-version']}; .nvmrc pins {pins['.nvmrc']}",
+                "Use the same Node version in both files or document the difference.")
+
+    if "package.json" in paths:
+        lines = _read_lines(root, "package.json", skipped)
+        try:
+            manifest = json.loads("\n".join(lines)) if lines else None
+        except (ValueError, RecursionError):
+            skipped.append("package.json")
+            manifest = None
+        declared = manifest.get("packageManager") if isinstance(manifest, dict) else None
+        match = re.fullmatch(
+            r"(npm|pnpm|yarn|bun)@\d+\.\d+\.\d+(?:[-+][\w.+-]+)?", declared
+        ) if isinstance(declared, str) else None
+        present = {manager: sorted(paths.intersection(lockfiles))
+                   for manager, lockfiles in _LOCKFILES.items() if paths.intersection(lockfiles)}
+        line = next((number for number, content in enumerate(lines, 1)
+                     if re.search(r'"packageManager"\s*:', content)), None)
+        if match and line is not None and present and match[1] not in present:
+            lockfiles = ", ".join(file for names in present.values() for file in names)
+            add(_CHECKS[4], "package.json", line,
+                f"packageManager declares {declared}; root contains {lockfiles}",
+                "Confirm the intended package manager and commit its matching lockfile.")
 
     return {"schema_version": 1, "checks": list(_CHECKS), "findings": findings[:_MAX_FINDINGS],
             "omitted_findings": max(0, len(findings) - _MAX_FINDINGS), "skipped_files": skipped[:_MAX_FINDINGS],
