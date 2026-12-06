@@ -177,6 +177,10 @@ async def analyze_stream(req: RepoRequest):
         high = sum(1 for i in issues if i.get("report", {}).get("severity") == "high")
         med  = sum(1 for i in issues if i.get("report", {}).get("severity") == "medium")
 
+        if result.get("review_status") in {"inventory_only", "provider_unavailable"}:
+            yield _event("complete", "Repository overview ready.", {"result": result})
+            return
+
         yield _event(
             "complete",
             f"✅ Done! Found {len(issues)} issue(s) — "

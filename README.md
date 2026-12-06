@@ -59,11 +59,10 @@ or private repositories when a scoped read-only token is supplied:
 
 ## Hosted review and trusted local execution
 
-The hosted image runs in review-only mode. It accepts public GitHub repositories
-and returns downloadable candidate diffs. Source snippets are sent to the model
+The hosted image runs in review-only mode. Paste a public GitHub repository from any stack to see a filename-based inventory of languages, build manifests, source directories, tests and CI workflows. Python repositories can also produce downloadable candidate diffs. Source snippets are sent to the model
 provider. The preview flow does not execute project tests, apply changes, or open
 pull requests. Each hosted analysis uses a fresh shallow clone and returns the
-analyzed commit SHA. Repository inventory skips symlinks and Git metadata.
+analyzed commit SHA. Repository inventory skips symlinks and Git metadata. Non-Python repositories still get an overview. A model outage preserves the overview and marks Python findings as incomplete.
 
 Trusted local development can use the separate LangGraph test workflow and a
 scoped read-only PAT. A filesystem copy keeps working trees separate. Use an

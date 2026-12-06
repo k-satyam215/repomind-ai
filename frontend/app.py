@@ -131,6 +131,47 @@ tab_analyze, tab_stream, tab_parallel, tab_metrics = st.tabs([
     "🔍 Analyze", "⚡ Streaming Fix", "🚀 Parallel Mode", "📊 Observability"
 ])
 
+def render_repo_inventory(result):
+    overview = result.get("inventory")
+    if overview is None:
+        return
+
+    st.subheader("Repository overview")
+    languages = overview.get("languages", {})
+    if languages:
+        st.write(" · ".join(f"{language}: {count}" for language, count in languages.items()))
+    else:
+        st.caption("No recognized source extensions were found. The file overview is still available.")
+
+    with st.expander("Where to start reviewing", expanded=result.get("review_status") == "inventory_only"):
+        groups = (
+            ("Project documentation", overview.get("readmes", [])),
+            ("Build and dependency manifests", [
+                f"{item['path']}  ({item['ecosystem']})" for item in overview.get("manifests", [])
+            ]),
+            ("Source directories", [
+                f"{folder}/  ({count} recognized files)"
+                for folder, count in overview.get("source_directories", {}).items()
+            ]),
+            ("Example test paths", overview.get("test_examples", [])),
+            ("GitHub Actions workflows", overview.get("ci_workflows", [])),
+        )
+        for title, paths in groups:
+            if paths:
+                st.markdown(f"**{title}**")
+                for path in paths:
+                    st.text(path)
+        st.caption("Language and ecosystem signals come from filenames. Source files and tests were not executed.")
+
+    status = result.get("review_status")
+    if status == "inventory_only":
+        st.info("Structure review only. AI findings and patch previews require eligible Python files.")
+    elif status == "provider_unavailable":
+        st.warning("Model review stopped before completion. The inventory and any partial findings are available.")
+    else:
+        st.caption(f"Python files reviewed: {result.get('files_analyzed', 0)}")
+
+
 # ─── Session state ───────────────────────────────────────────────────────────
 for key, default in [
     ("analysis_data", None),
@@ -147,7 +188,7 @@ for key, default in [
 # TAB 1 — Standard Analyze
 # ══════════════════════════════════════════════════════════════════════════════
 with tab_analyze:
-    st.caption("Analyze a public GitHub Python repository." if HOSTED_REVIEW else
+    st.caption("Paste a public GitHub repository URL. Every repository gets a structure overview." if HOSTED_REVIEW else
                "Analyze a public repository or use a scoped read-only token in a trusted local environment.")
     repo = st.text_input("🔗 GitHub Repository URL", key="repo_url_standard",
                          placeholder="https://github.com/owner/repo")
@@ -261,6 +302,7 @@ font-size:.9rem;color:#e2e8f0;'>
     if data:
         if data.get("commit_sha"):
             st.caption("Analyzed commit: " + data["commit_sha"])
+        render_repo_inventory(data)
         issues = data.get("issues", [])
         crit = sum(1 for i in issues if i.get("report", {}).get("severity") == "critical")
         high = sum(1 for i in issues if i.get("report", {}).get("severity") == "high")
@@ -272,13 +314,15 @@ font-size:.9rem;color:#e2e8f0;'>
         c3.metric("🟠 High", high)
         c4.metric("🟡 Medium", med)
 
-        st.divider()
-        st.subheader("📊 Architecture")
-        st.markdown(data.get("analysis", ""))
-        st.divider()
+        if data.get("review_status") != "inventory_only":
+            st.divider()
+            st.subheader("📊 Architecture")
+            st.markdown(data.get("analysis", ""))
+            st.divider()
 
         if not issues:
-            st.success("✅ No bugs detected!")
+            if data.get("review_status") not in {"inventory_only", "provider_unavailable"}:
+                st.info("No candidate issues were reported in the files reviewed.")
         else:
             st.subheader(f"🐞 {len(issues)} issue(s) detected")
 
@@ -584,6 +628,7 @@ with tab_parallel:
     if pr:
         if pr.get("commit_sha"):
             st.caption("Analyzed commit: " + pr["commit_sha"])
+        render_repo_inventory(pr)
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("🐞 Issues found", pr.get("total_issues", 0))
         c2.metric("🔧 Fixes generated", pr.get("issues_with_fixes", 0))
