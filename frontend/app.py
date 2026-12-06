@@ -647,7 +647,11 @@ with tab_parallel:
                         st.session_state.parallel_results = res.json()
                         st.success("✅ Parallel processing complete!")
                     else:
-                        st.error(res.json().get("detail", "Error"))
+                        detail = res.json().get("detail")
+                        if isinstance(detail, list):
+                            st.error("Check the GitHub repository URL and use https://github.com/owner/repo.")
+                        else:
+                            st.error(detail or "Repository review failed.")
                 except Exception as e:
                     st.error(str(e))
 

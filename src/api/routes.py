@@ -62,6 +62,8 @@ class RepoRequest(BaseModel):
     @classmethod
     def validate_url(cls, v: str) -> str:
         v = v.strip()
+        if v.startswith("http://github.com/"):
+            v = "https://" + v.removeprefix("http://")
         if not v.startswith("https://github.com/"):
             raise ValueError("Only GitHub HTTPS URLs are supported (https://github.com/...)")
         return v
@@ -106,6 +108,8 @@ class ParallelAnalyzeRequest(BaseModel):
     @classmethod
     def validate_url(cls, v: str) -> str:
         v = v.strip()
+        if v.startswith("http://github.com/"):
+            v = "https://" + v.removeprefix("http://")
         if not v.startswith("https://github.com/"):
             raise ValueError("Only GitHub HTTPS URLs are supported")
         return v

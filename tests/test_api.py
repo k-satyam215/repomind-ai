@@ -211,3 +211,14 @@ class TestHostedReviewPolicy:
         assert "repo_path" not in response.json()
         assert token not in response.text
         assert workspaces and not workspaces[0].exists()
+
+
+    @patch.dict("os.environ", {"REPOMIND_HOSTED_REVIEW": "true"})
+    @patch("src.api.routes.analyze_repository")
+    def test_hosted_normalizes_http_github_before_analysis(self, analyze):
+        analyze.return_value = {"issues": []}
+        response = client.post("/analyze/parallel", json={
+            "repo_url": " http://github.com/owner/repo ",
+        })
+        assert response.status_code == 200
+        analyze.assert_called_once_with("https://github.com/owner/repo", github_token=None)
