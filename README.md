@@ -365,3 +365,14 @@ commit, coverage limits and findings with a teammate.
 These checks do not execute repository code or require an LLM. Files and
 finding counts are bounded. Dynamic workflow targets, version arguments and
 unsupported Markdown forms are outside the check scope.
+
+### CI triage and patch verification
+
+In **CI & verification**, paste the failing step's output to see the first
+recognized error category, its line number and a next step. Classification
+runs in the Streamlit server without calling the model provider. The result
+keeps the category and line number instead of copying raw log text.
+
+After testing a patch locally or in CI, enter its base commit, the command
+and exit code. Attach the patch to include its SHA-256 fingerprint in the
+downloadable JSON report. Reports identify results as developer-reported.

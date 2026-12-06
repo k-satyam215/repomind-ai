@@ -8,6 +8,7 @@ import requests
 import streamlit as st
 
 from src.core.config import hosted_review
+from src.utils.ci_workflow import MAX_LOG_CHARS, MAX_PATCH_BYTES, build_verification_report, triage_ci_log
 from src.utils.review_handoff import build_review_handoff
 
 HOSTED_REVIEW = hosted_review()
@@ -113,8 +114,8 @@ st.markdown(f"""
 </header>
 """, unsafe_allow_html=True)
 
-tab_analyze, tab_stream, tab_parallel, tab_metrics = st.tabs([
-    "Repository review", "Streaming review", "Parallel review", "Observability"
+tab_analyze, tab_stream, tab_parallel, tab_ci, tab_metrics = st.tabs([
+    "Repository review", "Streaming review", "Parallel review", "CI & verification", "Observability"
 ])
 
 
@@ -732,6 +733,50 @@ with tab_parallel:
 # ══════════════════════════════════════════════════════════════════════════════
 # TAB 4 — Observability
 # ══════════════════════════════════════════════════════════════════════════════
+with tab_ci:
+    st.subheader("CI failure triage")
+    with st.form("ci_log_triage", clear_on_submit=True):
+        log = st.text_area("Paste the failed step's output", max_chars=MAX_LOG_CHARS,
+                           help="Remove credentials and sensitive output before pasting.")
+        triage_submitted = st.form_submit_button("Find a likely failure")
+    if triage_submitted:
+        if log.strip():
+            st.session_state.ci_triage = triage_ci_log(log)
+        else:
+            st.session_state.pop("ci_triage", None)
+            st.info("Paste the output from the failing CI step.")
+    if result := st.session_state.get("ci_triage"):
+        st.write(result["category"])
+        if result["line"] is not None:
+            st.caption(f"First recognized signal on line {result['line']} of the pasted output.")
+        st.write(result["next_step"])
+
+    st.subheader("Record patch verification")
+    st.caption("Run your checks locally or in CI, then record the command and exit code here.")
+    with st.form("verification_report"):
+        base = st.text_input("Base commit SHA", max_chars=64)
+        command = st.text_input("Command (omit any credentials)", placeholder="python -m pytest -q", max_chars=500)
+        ran = st.checkbox("I ran this command")
+        exit_code = st.number_input("Exit code (used if the command ran)", value=0, step=1)
+        patch = st.file_uploader("Patch to fingerprint (optional, up to 1 MB)", type=["diff", "patch"])
+        verification_submitted = st.form_submit_button("Build verification report")
+    if verification_submitted:
+        st.session_state.pop("verification_result", None)
+        try:
+            if patch is not None and patch.size > MAX_PATCH_BYTES:
+                raise ValueError("Attach a patch up to 1 MB.")
+            st.session_state.verification_result = build_verification_report(
+                base, command, int(exit_code) if ran else None, patch.getvalue() if patch is not None else None
+            )
+        except ValueError as exc:
+            st.error(str(exc))
+    if verification := st.session_state.get("verification_result"):
+        status = verification["status"].replace("_", " ").capitalize()
+        st.caption(f"{status} · Developer-reported")
+        st.download_button("Download verification report", json.dumps(verification, indent=2),
+                           "repomind-verification.json", "application/json")
+
+
 with tab_metrics:
     st.subheader("📊 Live Pipeline Observability")
     st.caption("Metrics from recorded graph runs. Hosted previews are untested.")
